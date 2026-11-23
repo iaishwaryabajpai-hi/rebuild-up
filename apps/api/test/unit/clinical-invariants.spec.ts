@@ -1,0 +1,181 @@
+import { MedicationService } from '../../src/modules/medication/medication.service';
+import { CarePlanService } from '../../src/modules/care-plan/care-plan.service';
+import { VisitService } from '../../src/modules/visit/visit.service';
+import { PrismaService } from '../../src/common/prisma/prisma.service';
+import { AuditService } from '../../src/modules/audit/audit.service';
+import { MedicationStatus, CarePlanStatus, VisitAnswerSource } from '@prisma/client';
+
+describe('Rebuild Up — Clinical Invariants Verification', () => {
+  let mockPrisma: any;
+  let mockAudit: any;
+
+  beforeEach(() => {
+    mockAudit = {
+      log: jest.fn().mockResolvedValue({ id: 'aud-1' }),
+      logEvent: jest.fn().mockResolvedValue({ id: 'aud-1' }),
+      computeHash: jest.fn().mockReturnValue('mock-hash'),
+    };
+  });
+
+  describe('Prescription Immutability (Spec §14)', () => {
+    it('updating a prescription increments version and creates a new row instead of mutating existing', async () => {
+      mockPrisma = {
+        medication: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'med-101',
+            patientId: 'patient-01',
+            genericName: 'Metformin',
+            prescriptions: [
+              {
+                id: 'rx-v1',
+                version: 1,
+                sigText: 'Take 500mg daily',
+                doseValue: 500,
+                doseUnit: 'mg',
+              },
+            ],
+          }),
+        },
+        prescription: {
+          create: jest.fn().mockImplementation((args) => Promise.resolve({
+            id: 'rx-v2',
+            ...args.data,
+          })),
+        },
+      };
+
+      const medService = new MedicationService(mockPrisma as PrismaService, mockAudit as AuditService);
+
+      const newRx = await medService.updatePrescription('med-101', 'doctor-01', {
+        sigText: 'Take 1000mg daily with food',
+        doseValue: 1000,
+        doseUnit: 'mg',
+        frequency: 'ONCE_DAILY',
+        startDate: '2026-09-20',
+        instructionsSource: 'Doctor titration',
+      });
+
+      expect(newRx.version).toBe(2);
+      expect(mockPrisma.prescription.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            medicationId: 'med-101',
+            version: 2,
+            doseValue: 1000,
+          }),
+        }),
+      );
+      expect(mockAudit.logEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'PRESCRIPTION_UPDATED',
+          metadata: expect.objectContaining({ previousVersion: 1, newVersion: 2 }),
+        }),
+      );
+    });
+  });
+
+  describe('Care Plan Immutability & Version Progression (Spec §13)', () => {
+    it('creating a new care plan version supersedes previous active version and increments version counter', async () => {
+      mockPrisma = {
+        carePlan: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'cp-01',
+            patientId: 'patient-01',
+            versions: [
+              {
+                id: 'cpv-1',
+                versionNumber: 1,
+                status: CarePlanStatus.ACTIVE,
+              },
+            ],
+          }),
+        },
+        carePlanVersion: {
+          update: jest.fn().mockResolvedValue({ id: 'cpv-1', status: CarePlanStatus.SUPERSEDED }),
+          create: jest.fn().mockImplementation((args) => Promise.resolve({
+            id: 'cpv-2',
+            ...args.data,
+          })),
+        },
+      };
+
+      const carePlanService = new CarePlanService(mockPrisma as PrismaService, mockAudit as AuditService);
+
+      const newVersion = await carePlanService.createNewVersion('cp-01', 'doctor-01', {
+        goals: [
+          {
+            metric: 'Fasting Glucose',
+            targetValue: 90,
+            targetUnit: 'mg/dL',
+            frequency: 'DAILY',
+            source: 'CLINICIAN_ENTERED',
+          },
+        ],
+        tasks: [
+          {
+            type: 'MEDICATION',
+            description: 'Take titrated dose',
+            ownerId: 'patient-01',
+          },
+        ],
+      });
+
+      // Previous version must be superseded
+      expect(mockPrisma.carePlanVersion.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'cpv-1' },
+          data: { status: CarePlanStatus.SUPERSEDED },
+        }),
+      );
+
+      // New version number must be 2
+      expect(newVersion.versionNumber).toBe(2);
+      expect(newVersion.status).toBe(CarePlanStatus.ACTIVE);
+    });
+  });
+
+  describe('Visit Answer Provenance (Spec §11 & §12)', () => {
+    it('editing a visit answer preserves the original row and creates a new row with CLINICIAN_EDITED source', async () => {
+      mockPrisma = {
+        visitAnswer: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: 'ans-previsit-1',
+            questionId: 'q-energy',
+            scaleValue: 5,
+            source: VisitAnswerSource.PATIENT_PREVISIT,
+            answeredBy: 'patient-01',
+            selectedOptionIds: [],
+            freeText: null,
+            numericValue: null,
+          }),
+          create: jest.fn().mockImplementation((args) => Promise.resolve({
+            id: 'ans-clinician-2',
+            ...args.data,
+          })),
+        },
+      };
+
+      const visitService = new VisitService(mockPrisma as PrismaService, mockAudit as AuditService);
+
+      const editedAnswer = await visitService.editAnswer('visit-01', 'doctor-01', {
+        originalAnswerId: 'ans-previsit-1',
+        scaleValue: 7,
+      });
+
+      expect(editedAnswer.source).toBe(VisitAnswerSource.CLINICIAN_EDITED);
+      expect(editedAnswer.originalAnswerId).toBe('ans-previsit-1');
+      expect(editedAnswer.answeredBy).toBe('doctor-01');
+      expect(editedAnswer.scaleValue).toBe(7);
+
+      expect(mockAudit.logEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'VISIT_ANSWER_EDITED',
+          metadata: expect.objectContaining({
+            originalAnswerId: 'ans-previsit-1',
+            originalSource: VisitAnswerSource.PATIENT_PREVISIT,
+          }),
+        }),
+      );
+    });
+  });
+});

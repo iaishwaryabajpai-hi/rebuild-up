@@ -1,0 +1,823 @@
+/*! ═══════════════════════════════════════════════════════════════════════════
+ *  REBUILD UP™ — Unified Design System
+ *  Single source of truth for ALL portals
+ *
+ *  Source: patient-mobile/src/theme/colors.ts + fonts.ts
+ *  Version: 2.0 (Gen-2 Forest Green)
+ *  ═══════════════════════════════════════════════════════════════════════════ */
+
+@import url('https://fonts.googleapis.com/css2?family=Domine:wght@400;500;600;700&family=Hanken+Grotesk:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+/* ──────────────────────────────────────────────────────────────────────────
+   1. COLOR TOKENS (mapped 1:1 from Colors.ts)
+   ────────────────────────────────────────────────────────────────────────── */
+
+:root {
+  /* ── Primary (Forest Green) ─────────────────────────────────────────── */
+  --ru-primary: #27521E;
+  --ru-on-primary: #FFFFFF;
+  --ru-primary-container: #3F6B34;
+  --ru-on-primary-container: #B7EAA5;
+  --ru-primary-fixed: #BDF0AB;
+  --ru-primary-fixed-dim: #A2D491;
+  --ru-on-primary-fixed: #012200;
+  --ru-on-primary-fixed-variant: #25501C;
+
+  /* ── Secondary (Lime Green) ─────────────────────────────────────────── */
+  --ru-secondary: #326B00;
+  --ru-on-secondary: #FFFFFF;
+  --ru-secondary-container: #AEF27C;
+  --ru-on-secondary-container: #357002;
+  --ru-secondary-fixed: #B1F57F;
+  --ru-secondary-fixed-dim: #96D866;
+  --ru-on-secondary-fixed: #0B2000;
+  --ru-on-secondary-fixed-variant: #245100;
+
+  /* ── Tertiary (Sage/Muted Green) ────────────────────────────────────── */
+  --ru-tertiary: #3D4C42;
+  --ru-on-tertiary: #FFFFFF;
+  --ru-tertiary-container: #546459;
+  --ru-on-tertiary-container: #CFE0D2;
+  --ru-tertiary-fixed: #D5E7D9;
+  --ru-tertiary-fixed-dim: #BACBBD;
+  --ru-on-tertiary-fixed: #101F16;
+  --ru-on-tertiary-fixed-variant: #3B4A40;
+
+  /* ── Error (Clinical Alerts) ────────────────────────────────────────── */
+  --ru-error: #BA1A1A;
+  --ru-on-error: #FFFFFF;
+  --ru-error-container: #FFDAD6;
+  --ru-on-error-container: #93000A;
+
+  /* ── Surfaces ───────────────────────────────────────────────────────── */
+  --ru-surface: #F9F9F6;
+  --ru-surface-dim: #DADAD7;
+  --ru-surface-bright: #F9F9F6;
+  --ru-surface-container-lowest: #FFFFFF;
+  --ru-surface-container-low: #F4F4F1;
+  --ru-surface-container: #EEEEEB;
+  --ru-surface-container-high: #E8E8E5;
+  --ru-surface-container-highest: #E2E3E0;
+  --ru-on-surface: #1A1C1B;
+  --ru-on-surface-variant: #42493E;
+  --ru-surface-tint: #3D6932;
+  --ru-surface-variant: #E2E3E0;
+
+  /* ── Inverse ────────────────────────────────────────────────────────── */
+  --ru-inverse-surface: #2F312F;
+  --ru-inverse-on-surface: #F1F1EE;
+  --ru-inverse-primary: #A2D491;
+
+  /* ── Outline ────────────────────────────────────────────────────────── */
+  --ru-outline: #72796D;
+  --ru-outline-variant: #C2C9BB;
+
+  /* ── Background ─────────────────────────────────────────────────────── */
+  --ru-background: #F9F9F6;
+  --ru-on-background: #1A1C1B;
+
+  /* ── Domain-Specific Semantic Colors ─────────────────────────────────
+       These carry clinical meaning and must be consistent everywhere    */
+  --ru-marigold: #C98A2E;    /* Nutrition / Caloric / Warnings */
+  --ru-sky: #4C9FE0;         /* Hydration / Info */
+  --ru-violet: #6C63C9;      /* Exercise / Analytics */
+  --ru-sage: #4F7A5C;        /* Adherence / Success */
+  --ru-brick: #B3231C;       /* Critical alerts / Emergencies */
+  --ru-ink: #10243E;         /* Deep headings */
+  --ru-slate: #3D4B5C;       /* Secondary text */
+  --ru-clinical-teal: #0E7C7B; /* Clinical accent */
+  --ru-mist: #EEF3F5;        /* Neutral substrate */
+  --ru-warm-paper: #FAF8F4;  /* Warm canvas */
+  --ru-hairline: #C7D0D6;    /* Subtle dividers */
+
+  /* ──────────────────────────────────────────────────────────────────────
+     2. TYPOGRAPHY TOKENS (mapped from fonts.ts)
+     ────────────────────────────────────────────────────────────────────── */
+
+  --ru-font-display: 'Domine', Georgia, serif;
+  --ru-font-ui: 'Hanken Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --ru-font-mono: 'JetBrains Mono', 'SF Mono', 'Fira Code', monospace;
+
+  /* ──────────────────────────────────────────────────────────────────────
+     3. SPACING & RADIUS (matched to mobile)
+     ────────────────────────────────────────────────────────────────────── */
+
+  --ru-radius-sm: 6px;
+  --ru-radius-md: 10px;      /* --radius-data in clinician */
+  --ru-radius-lg: 14px;
+  --ru-radius-xl: 20px;      /* --radius-action in clinician */
+  --ru-radius-full: 9999px;  /* Pills, badges */
+
+  --ru-shadow-card: 0 1px 3px rgba(26, 28, 27, 0.06);
+  --ru-shadow-elevated: 0 4px 16px rgba(16, 36, 62, 0.08);
+  --ru-shadow-float: 0 8px 30px rgba(16, 36, 62, 0.12);
+}
+
+
+/* ──────────────────────────────────────────────────────────────────────────
+   4. BASE RESET
+   ────────────────────────────────────────────────────────────────────────── */
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 16px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  font-family: var(--ru-font-ui);
+  background-color: var(--ru-surface);
+  color: var(--ru-on-surface);
+  min-height: 100vh;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  color: var(--ru-primary);
+  text-decoration: none;
+}
+a:hover {
+  text-decoration: underline;
+}
+
+button {
+  cursor: pointer;
+  font-family: inherit;
+  border: none;
+  background: none;
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   5. TYPOGRAPHY SCALE (mapped from TypeScale in fonts.ts)
+   ────────────────────────────────────────────────────────────────────────── */
+
+.ru-headline-xl {
+  font-family: var(--ru-font-display);
+  font-weight: 700;
+  font-size: 32px;
+  line-height: 38px;
+  letter-spacing: -0.48px;
+}
+
+.ru-headline-lg {
+  font-family: var(--ru-font-display);
+  font-weight: 600;
+  font-size: 26px;
+  line-height: 32px;
+  letter-spacing: -0.26px;
+}
+
+.ru-headline-md {
+  font-family: var(--ru-font-display);
+  font-weight: 600;
+  font-size: 24px;
+  line-height: 30px;
+  letter-spacing: -0.24px;
+}
+
+.ru-headline-sm {
+  font-family: var(--ru-font-display);
+  font-weight: 600;
+  font-size: 20px;
+  line-height: 26px;
+}
+
+.ru-title-lg {
+  font-family: var(--ru-font-ui);
+  font-weight: 600;
+  font-size: 18px;
+  line-height: 24px;
+  letter-spacing: -0.09px;
+}
+
+.ru-title-md {
+  font-family: var(--ru-font-ui);
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 22px;
+}
+
+.ru-title-sm {
+  font-family: var(--ru-font-ui);
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: 0.14px;
+}
+
+.ru-body-lg {
+  font-family: var(--ru-font-ui);
+  font-weight: 400;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.ru-body-md {
+  font-family: var(--ru-font-ui);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.ru-body-sm {
+  font-family: var(--ru-font-ui);
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.12px;
+}
+
+.ru-label-lg {
+  font-family: var(--ru-font-ui);
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 16px;
+  letter-spacing: 0.52px;
+  text-transform: uppercase;
+}
+
+.ru-label-md {
+  font-family: var(--ru-font-ui);
+  font-weight: 600;
+  font-size: 11px;
+  line-height: 14px;
+  letter-spacing: 0.55px;
+  text-transform: uppercase;
+}
+
+.ru-label-sm {
+  font-family: var(--ru-font-ui);
+  font-weight: 700;
+  font-size: 10px;
+  line-height: 12px;
+  letter-spacing: 0.8px;
+  text-transform: uppercase;
+}
+
+.ru-mono {
+  font-family: var(--ru-font-mono);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+
+/* ──────────────────────────────────────────────────────────────────────────
+   6. COMPONENT LIBRARY
+   ────────────────────────────────────────────────────────────────────────── */
+
+/* ── Layout ───────────────────────────────────────────────────────────── */
+
+.ru-layout {
+  display: flex;
+  min-height: 100vh;
+}
+
+.ru-sidebar {
+  width: 256px;
+  background-color: var(--ru-surface-container-lowest);
+  border-right: 1px solid var(--ru-outline-variant);
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+}
+
+.ru-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  min-height: 100vh;
+  background-color: var(--ru-surface);
+}
+
+.ru-topbar {
+  height: 64px;
+  border-bottom: 1px solid var(--ru-outline-variant);
+  padding: 0 32px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background-color: var(--ru-surface-container-lowest);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.ru-page-body {
+  padding: 32px;
+  max-width: 1280px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+/* ── Brand ─────────────────────────────────────────────────────────────── */
+
+.ru-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 8px;
+}
+
+.ru-brand-icon {
+  width: 36px;
+  height: 36px;
+  background-color: var(--ru-primary);
+  border-radius: var(--ru-radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  color: var(--ru-on-primary);
+  font-size: 18px;
+  font-family: var(--ru-font-display);
+}
+
+.ru-brand-text {
+  font-family: var(--ru-font-display);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ru-on-surface);
+}
+
+.ru-brand-subtitle {
+  font-family: var(--ru-font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ru-on-surface-variant);
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+/* ── Navigation ────────────────────────────────────────────────────────── */
+
+.ru-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ru-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: var(--ru-radius-md);
+  color: var(--ru-on-surface-variant);
+  font-size: 14px;
+  font-weight: 600;
+  transition: background-color 0.15s ease, color 0.15s ease;
+  border: 1px solid transparent;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ru-nav-item:hover {
+  background-color: var(--ru-surface-container);
+  color: var(--ru-on-surface);
+  text-decoration: none;
+}
+
+.ru-nav-item.active {
+  background-color: rgba(39, 82, 30, 0.08);
+  color: var(--ru-primary);
+  border-left: 3px solid var(--ru-primary);
+  font-weight: 700;
+}
+
+/* ── Cards ─────────────────────────────────────────────────────────────── */
+
+.ru-card {
+  background-color: var(--ru-surface-container-lowest);
+  border: 1px solid var(--ru-outline-variant);
+  border-radius: var(--ru-radius-md);
+  padding: 20px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ru-card:hover {
+  border-color: var(--ru-outline);
+}
+
+.ru-card-elevated {
+  background-color: var(--ru-surface-container-lowest);
+  border: 1px solid var(--ru-outline-variant);
+  border-radius: var(--ru-radius-md);
+  padding: 20px;
+  box-shadow: var(--ru-shadow-card);
+}
+
+.ru-glass-panel {
+  background: rgba(255, 255, 255, 0.75);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--ru-outline-variant);
+  border-radius: var(--ru-radius-lg);
+}
+
+/* ── Badges ────────────────────────────────────────────────────────────── */
+
+.ru-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: var(--ru-radius-full);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: var(--ru-font-ui);
+}
+
+.ru-badge-success {
+  background-color: rgba(79, 122, 92, 0.08);
+  color: var(--ru-sage);
+}
+
+.ru-badge-warning {
+  background-color: rgba(201, 138, 46, 0.08);
+  color: var(--ru-marigold);
+}
+
+.ru-badge-error {
+  background-color: rgba(179, 35, 28, 0.08);
+  color: var(--ru-brick);
+}
+
+.ru-badge-info {
+  background-color: rgba(14, 124, 123, 0.08);
+  color: var(--ru-clinical-teal);
+}
+
+.ru-badge-primary {
+  background-color: rgba(39, 82, 30, 0.08);
+  color: var(--ru-primary);
+}
+
+.ru-badge-violet {
+  background-color: rgba(108, 99, 201, 0.08);
+  color: var(--ru-violet);
+}
+
+.ru-badge-sky {
+  background-color: rgba(76, 159, 224, 0.08);
+  color: var(--ru-sky);
+}
+
+.ru-badge-muted {
+  background-color: var(--ru-surface-container);
+  color: var(--ru-on-surface-variant);
+}
+
+/* ── Buttons ───────────────────────────────────────────────────────────── */
+
+.ru-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-family: var(--ru-font-ui);
+  font-weight: 700;
+  font-size: 14px;
+  border-radius: var(--ru-radius-xl);
+  transition: all 0.15s ease;
+  cursor: pointer;
+  border: none;
+  outline: none;
+}
+
+.ru-btn-primary {
+  background-color: var(--ru-primary);
+  color: var(--ru-on-primary);
+  padding: 10px 20px;
+}
+
+.ru-btn-primary:hover {
+  background-color: var(--ru-primary-container);
+  box-shadow: var(--ru-shadow-card);
+}
+
+.ru-btn-secondary {
+  background-color: transparent;
+  border: 1px solid var(--ru-outline-variant);
+  color: var(--ru-on-surface);
+  padding: 9px 16px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.ru-btn-secondary:hover {
+  background-color: var(--ru-surface-container);
+}
+
+.ru-btn-danger {
+  background-color: rgba(186, 26, 26, 0.08);
+  color: var(--ru-error);
+  padding: 9px 16px;
+  border: 1px solid rgba(186, 26, 26, 0.2);
+}
+
+.ru-btn-danger:hover {
+  background-color: rgba(186, 26, 26, 0.15);
+}
+
+.ru-btn-ghost {
+  background: none;
+  color: var(--ru-on-surface-variant);
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ru-btn-ghost:hover {
+  background-color: var(--ru-surface-container);
+  color: var(--ru-on-surface);
+}
+
+.ru-btn-sm {
+  padding: 5px 12px;
+  font-size: 12px;
+  border-radius: var(--ru-radius-md);
+}
+
+.ru-btn-lg {
+  padding: 14px 28px;
+  font-size: 16px;
+  border-radius: var(--ru-radius-xl);
+}
+
+/* ── Inputs ────────────────────────────────────────────────────────────── */
+
+.ru-input {
+  background: var(--ru-surface-container-lowest);
+  border: 1px solid var(--ru-outline-variant);
+  border-radius: var(--ru-radius-md);
+  padding: 10px 14px;
+  color: var(--ru-on-surface);
+  font-family: var(--ru-font-ui);
+  font-size: 14px;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  width: 100%;
+}
+
+.ru-input:focus {
+  border-color: var(--ru-primary);
+  box-shadow: 0 0 0 3px rgba(39, 82, 30, 0.12);
+}
+
+.ru-input::placeholder {
+  color: var(--ru-on-surface-variant);
+  opacity: 0.5;
+}
+
+.ru-label {
+  font-family: var(--ru-font-ui);
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--ru-on-surface-variant);
+  margin-bottom: 6px;
+  display: block;
+}
+
+/* ── Modals ────────────────────────────────────────────────────────────── */
+
+.ru-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(26, 28, 27, 0.4);
+  backdrop-filter: blur(4px);
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: ru-fadeIn 0.15s ease-out;
+}
+
+.ru-modal-content {
+  background: var(--ru-surface-container-lowest);
+  border: 1px solid var(--ru-outline-variant);
+  border-radius: var(--ru-radius-lg);
+  max-width: 640px;
+  width: 100%;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 24px;
+  box-shadow: var(--ru-shadow-float);
+  animation: ru-slideUp 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ── Tables ────────────────────────────────────────────────────────────── */
+
+.ru-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--ru-font-ui);
+  font-size: 14px;
+}
+
+.ru-table th {
+  text-align: left;
+  padding: 12px 16px;
+  font-weight: 600;
+  font-size: 12px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  color: var(--ru-on-surface-variant);
+  border-bottom: 1px solid var(--ru-outline-variant);
+  background: var(--ru-surface-container-low);
+}
+
+.ru-table td {
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--ru-surface-container);
+  color: var(--ru-on-surface);
+}
+
+.ru-table tr:hover td {
+  background-color: var(--ru-surface-container-low);
+}
+
+/* ── Scrollbars ────────────────────────────────────────────────────────── */
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--ru-outline-variant);
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--ru-outline);
+}
+
+/* ── Toasts ────────────────────────────────────────────────────────────── */
+
+.ru-toast-container {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.ru-toast {
+  pointer-events: auto;
+  background: var(--ru-inverse-surface);
+  color: var(--ru-inverse-on-surface);
+  padding: 12px 18px;
+  border-radius: var(--ru-radius-md);
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: var(--ru-shadow-float);
+  animation: ru-slideInRight 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ── Cross-Portal Navigation Bar ──────────────────────────────────────── */
+
+.ru-portal-nav {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  height: 36px;
+  background: var(--ru-inverse-surface);
+  color: var(--ru-inverse-on-surface);
+  font-family: var(--ru-font-ui);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 16px;
+  position: sticky;
+  top: 0;
+  z-index: 9999;
+}
+
+.ru-portal-nav-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: 24px;
+  font-family: var(--ru-font-display);
+  font-weight: 700;
+  font-size: 13px;
+  color: var(--ru-inverse-primary);
+}
+
+.ru-portal-nav-link {
+  padding: 8px 14px;
+  color: rgba(241, 241, 238, 0.7);
+  text-decoration: none;
+  transition: color 0.15s ease, background-color 0.15s ease;
+  border-radius: var(--ru-radius-sm);
+}
+
+.ru-portal-nav-link:hover {
+  color: var(--ru-inverse-on-surface);
+  background: rgba(255, 255, 255, 0.08);
+  text-decoration: none;
+}
+
+.ru-portal-nav-link.active {
+  color: var(--ru-inverse-primary);
+  background: rgba(162, 212, 145, 0.12);
+}
+
+.ru-portal-nav-user {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ru-portal-nav-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ru-primary);
+  color: var(--ru-on-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* ── Animations ────────────────────────────────────────────────────────── */
+
+@keyframes ru-fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes ru-slideUp {
+  from { transform: translateY(12px) scale(0.98); opacity: 0; }
+  to { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+@keyframes ru-slideInRight {
+  from { transform: translateX(100%); opacity: 0; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes ru-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes ru-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.4; transform: scale(0.96); }
+}
+
+/* ── Utility Classes ──────────────────────────────────────────────────── */
+
+.ru-text-primary { color: var(--ru-on-surface); }
+.ru-text-secondary { color: var(--ru-on-surface-variant); }
+.ru-text-muted { color: var(--ru-outline); }
+.ru-text-brand { color: var(--ru-primary); }
+.ru-text-error { color: var(--ru-error); }
+.ru-text-success { color: var(--ru-sage); }
+.ru-text-warning { color: var(--ru-marigold); }
+.ru-text-info { color: var(--ru-clinical-teal); }
+
+.ru-bg-surface { background-color: var(--ru-surface); }
+.ru-bg-card { background-color: var(--ru-surface-container-lowest); }
+.ru-bg-muted { background-color: var(--ru-surface-container); }
+
+.ru-border { border: 1px solid var(--ru-outline-variant); }
+.ru-border-strong { border: 1px solid var(--ru-outline); }
+
+.ru-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

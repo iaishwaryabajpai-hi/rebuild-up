@@ -1,0 +1,34 @@
+{
+  "name": "rebuild-up",
+  "version": "0.1.0",
+  "private": true,
+  "description": "AI-enabled, physician-led weight-management platform",
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "test:e2e": "turbo run test:e2e",
+    "db:migrate": "turbo run db:migrate --filter=@rebuild-up/api",
+    "db:migrate:dev": "turbo run db:migrate:dev --filter=@rebuild-up/api",
+    "db:seed": "turbo run db:seed --filter=@rebuild-up/api",
+    "db:studio": "turbo run db:studio --filter=@rebuild-up/api",
+    "clean": "turbo run clean && rm -rf node_modules",
+    "deploy:firebase": "cd apps/web && npx firebase deploy --only hosting",
+    "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,md}\"",
+    "docker:dev": "docker compose -f infra/docker/docker-compose.yml up -d",
+    "docker:prod": "docker compose --env-file .env.production -f infra/docker/docker-compose.prod.yml up --build -d",
+    "docker:down": "docker compose --env-file .env.production -f infra/docker/docker-compose.prod.yml down",
+    "docker:logs": "docker compose --env-file .env.production -f infra/docker/docker-compose.prod.yml logs -f"
+  },
+  "devDependencies": {
+    "turbo": "^2.1.0",
+    "prettier": "^3.3.0",
+    "typescript": "^5.5.0"
+  },
+  "packageManager": "pnpm@9.10.0",
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  }
+}

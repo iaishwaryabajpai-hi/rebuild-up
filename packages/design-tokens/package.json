@@ -1,0 +1,14 @@
+{
+  "name": "@rebuild-up/design-tokens",
+  "version": "2.0.0",
+  "description": "Rebuild Up™ Unified Design System — color tokens, typography, and component library",
+  "private": true,
+  "main": "index.ts",
+  "files": [
+    "rebuildup-design-system.css",
+    "colors.ts",
+    "fonts.ts",
+    "index.ts"
+  ],
+  "keywords": ["rebuild-up", "design-system", "tokens"]
+}

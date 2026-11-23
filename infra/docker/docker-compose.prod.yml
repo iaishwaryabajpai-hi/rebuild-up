@@ -1,0 +1,209 @@
+# ============================================================
+# Rebuild Up — Production Docker Compose
+# ============================================================
+# Full production-like stack with all services orchestrated.
+# Usage:
+#   docker compose -f infra/docker/docker-compose.prod.yml up --build -d
+#   docker compose -f infra/docker/docker-compose.prod.yml down
+#
+# Prerequisites:
+#   - Copy .env.production.example → .env.production and fill values
+#   - Docker and Docker Compose v2 installed
+# ============================================================
+
+services:
+  # ── Data Layer ─────────────────────────────────────────────
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: rebuild-up-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rebuild_up}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rebuild_up_prod}
+      POSTGRES_DB: ${POSTGRES_DB:-rebuild_up_prod}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-rebuild_up} -d ${POSTGRES_DB:-rebuild_up_prod}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  redis:
+    image: redis:7-alpine
+    container_name: rebuild-up-redis
+    restart: unless-stopped
+    command: >
+      redis-server
+      --requirepass ${REDIS_PASSWORD:-redis_prod_password}
+      --maxmemory 256mb
+      --maxmemory-policy allkeys-lru
+      --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-redis_prod_password}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  minio:
+    image: quay.io/minio/minio:latest
+    container_name: rebuild-up-minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minioadmin}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Database Migration (one-shot) ──────────────────────────
+
+  db-migrate:
+    build:
+      context: ../../
+      dockerfile: apps/api/Dockerfile
+      target: builder
+    container_name: rebuild-up-db-migrate
+    working_dir: /app/apps/api
+    command: >
+      sh -c "npx prisma migrate deploy && echo 'Migrations complete'"
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rebuild_up}:${POSTGRES_PASSWORD:-rebuild_up_prod}@postgres:5432/${POSTGRES_DB:-rebuild_up_prod}?schema=public
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # ── Application Layer ──────────────────────────────────────
+
+  api:
+    build:
+      context: ../../
+      dockerfile: apps/api/Dockerfile
+    container_name: rebuild-up-api
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rebuild_up}:${POSTGRES_PASSWORD:-rebuild_up_prod}@postgres:5432/${POSTGRES_DB:-rebuild_up_prod}?schema=public
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-redis_prod_password}
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET is required}
+      JWT_ACCESS_EXPIRY: ${JWT_ACCESS_EXPIRY:-15m}
+      JWT_REFRESH_EXPIRY: ${JWT_REFRESH_EXPIRY:-7d}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3001,http://localhost:3002}
+      RATE_LIMIT_WINDOW_MS: ${RATE_LIMIT_WINDOW_MS:-60000}
+      RATE_LIMIT_MAX: ${RATE_LIMIT_MAX:-100}
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minioadmin}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minioadmin}
+      S3_BUCKET_DOCUMENTS: ${S3_BUCKET_DOCUMENTS:-rebuild-up-documents}
+      S3_BUCKET_IMAGES: ${S3_BUCKET_IMAGES:-rebuild-up-images}
+      S3_REGION: ${S3_REGION:-us-east-1}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      db-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/health/live"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+
+  worker:
+    build:
+      context: ../../
+      dockerfile: apps/worker/Dockerfile
+    container_name: rebuild-up-worker
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      REDIS_URL: redis://:${REDIS_PASSWORD:-redis_prod_password}@redis:6379
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-5}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-rebuild_up}:${POSTGRES_PASSWORD:-rebuild_up_prod}@postgres:5432/${POSTGRES_DB:-rebuild_up_prod}?schema=public
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  clinician-web:
+    build:
+      context: ../../
+      dockerfile: apps/clinician-web/Dockerfile
+    container_name: rebuild-up-clinician-web
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000/api/v1}
+    depends_on:
+      api:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+  admin-web:
+    build:
+      context: ../../
+      dockerfile: apps/admin-web/Dockerfile
+    container_name: rebuild-up-admin-web
+    restart: unless-stopped
+    ports:
+      - "3002:3002"
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:3000/api/v1}
+    depends_on:
+      api:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:

@@ -1,0 +1,16 @@
+name = "rebuild-up-food-worker"
+main = "src/index.ts"
+compatibility_date = "2024-09-01"
+compatibility_flags = ["nodejs_compat"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "rebuild-up-d1"
+database_id = "local-d1-rebuild-up"
+migrations_dir = "migrations"
+
+[vars]
+ENVIRONMENT = "development"
+OPEN_FOOD_FACTS_USER_AGENT = "RebuildUp-App/1.0 (contact@rebuild-up.internal)"
+SUPABASE_URL = "https://YOUR_PROJECT.supabase.co"
+SUPABASE_PUBLISHABLE_KEY = "YOUR_SUPABASE_PUBLISHABLE_KEY"

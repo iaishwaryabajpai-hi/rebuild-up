@@ -1,0 +1,37 @@
+{
+  "expo": {
+    "name": "Rebuild Up Clinical",
+    "slug": "rebuild-up-patient",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "splash": {
+      "backgroundColor": "#0B0F19"
+    },
+    "web": {
+      "backgroundColor": "#0B0F19"
+    },
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.rebuildup.patient",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Rebuild Up needs camera access to take photos of food plates and analyze nutritional content.",
+        "NSPhotoLibraryUsageDescription": "Rebuild Up needs photo library access to select food photos for nutritional analysis."
+      }
+    },
+    "android": {
+      "permissions": [
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#0B0F19"
+      },
+      "package": "com.rebuildup.patient"
+    },
+    "plugins": [
+      "expo-font"
+    ]
+  }
+}
