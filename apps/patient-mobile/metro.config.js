@@ -6,8 +6,23 @@ const monorepoRoot = path.resolve(projectRoot, '../..');
 
 const config = getDefaultConfig(projectRoot);
 
-// 1. Watch all files within the monorepo
-config.watchFolders = [monorepoRoot];
+// 1. Watch shared monorepo packages and root node_modules without watching sibling apps (web, api, etc.)
+config.watchFolders = [
+  path.resolve(monorepoRoot, 'packages'),
+  path.resolve(monorepoRoot, 'node_modules'),
+];
+
+// Block watching any sibling app directories to prevent TreeFS Invariant Violations
+const existingBlockList = Array.isArray(config.resolver.blockList)
+  ? config.resolver.blockList
+  : config.resolver.blockList
+  ? [config.resolver.blockList]
+  : [];
+
+config.resolver.blockList = [
+  ...existingBlockList,
+  /.*\/apps\/(web|api|clinician-web|food-worker|worker)\/.*/,
+];
 
 // 2. Let Metro know where to resolve packages and in what order
 config.resolver.nodeModulesPaths = [
