@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import {
   FormTemplateStatus,
+  Prisma,
   QuestionType,
   VisitAnswerSource,
   VisitStatus,
@@ -18,6 +19,8 @@ import { v4 as uuidv4 } from 'uuid';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SyncEngineService } from '../sync/sync-engine.service';
+
+import { doctorPatientIds } from '../patient/doctor-patients';
 
 const visitUnits: Record<VitalType,string> = {
   WEIGHT:'kg', HEIGHT:'cm', WAIST_CIRCUMFERENCE:'cm', HEART_RATE:'bpm',
@@ -206,7 +209,10 @@ export class VisitService {
     return template;
   }
 
-  async approveTemplate(templateId: string, versionNumber: number, approverId: string) {
+  async approveTemplate(templateId: string, versionNumber: number, approverId: string, role: string) {
+    if (role === 'CLINICIAN' && !await this.prisma.formTemplate.findFirst({ where: { id: templateId, authorId: approverId } })) {
+      throw new NotFoundException('Template unavailable for publication.');
+    }
     const version = await this.prisma.formTemplateVersion.findUnique({
       where: {
         templateId_versionNumber: {
@@ -220,21 +226,19 @@ export class VisitService {
       throw new NotFoundException('Template version not found');
     }
 
-    const updated = await this.prisma.formTemplateVersion.update({
+    const [updated] = await this.prisma.$transaction([this.prisma.formTemplateVersion.update({
       where: { id: version.id },
       data: {
         status: FormTemplateStatus.ACTIVE,
         approvedBy: approverId,
         approvedAt: new Date(),
       },
-    });
-
-    await this.prisma.formTemplate.update({
+    }), this.prisma.formTemplate.update({
       where: { id: templateId },
       data: {
         status: FormTemplateStatus.ACTIVE,
       },
-    });
+    })]);
 
     await this.audit.logEvent({
       action: 'FORM_TEMPLATE_APPROVED',
@@ -251,20 +255,38 @@ export class VisitService {
   // VISIT LIFECYCLE (Doctor Visit Mode)
   // ==========================================
 
-  async listVisits(userId: string, role: string, status?: string) {
-    const where: any = {};
-    if (role === 'PATIENT') {
-      where.patientId = userId;
+  private async visitScope(userId: string, role: string): Promise<Prisma.VisitWhereInput> {
+    if (role === 'SUPER_ADMIN') return {};
+    if (role === 'PATIENT') return { patientId: userId };
+    if (role === 'CLINICIAN' || role === 'DOCTOR') return { clinicianId: userId };
+    if (role === 'NURSE') {
+      const tasks = await this.prisma.nursingTask.findMany({
+        where: { assigneeId: userId, sourceType: 'HOME_VISIT', status: { in: ['ASSIGNED', 'ACCEPTED'] } },
+        select: { sourceId: true },
+      });
+      return { id: { in: tasks.map(task => task.sourceId) } };
     }
-    if (role === 'NURSE') where.id={in:(await this.prisma.nursingTask.findMany({where:{assigneeId:userId,sourceType:'HOME_VISIT',status:{in:['ASSIGNED','ACCEPTED']}},select:{sourceId:true}})).map(t=>t.sourceId)};
-    if (role === 'CLINICIAN') where.clinicianId = userId;
+    if (['MEDICAL_ADMIN', 'ORG_ADMIN', 'COACH', 'COORDINATOR'].includes(role)) {
+      const members = await this.prisma.organizationMember.findMany({
+        where: { isActive: true, organization: { members: { some: { userId, isActive: true } } } },
+        select: { userId: true },
+      });
+      return { patientId: { in: members.map(member => member.userId) } };
+    }
+    return { id: { in: [] } };
+  }
+
+  async listVisits(userId: string, role: string, status?: string) {
+    const where = await this.visitScope(userId, role);
     if (status) {
-      where.status = status;
+      if (!Object.values(VisitStatus).includes(status as VisitStatus)) throw new BadRequestException('Unknown visit status.');
+      where.status = status as VisitStatus;
     }
     const visits = await this.prisma.visit.findMany({
       where,
       include: {
         template: true,
+        ...(role === 'CLINICIAN' ? { draft: { select: { revision: true } } } : {}),
         notes: {
           orderBy: { createdAt: 'desc' },
 
@@ -307,6 +329,9 @@ export class VisitService {
     targetSite?: string;
   }) {
     const patientId = actorRole === 'PATIENT' ? actorId : (dto.patientId || actorId);
+    if (actorRole === 'CLINICIAN' && !(await doctorPatientIds(this.prisma, actorId)).includes(patientId)) {
+      throw new NotFoundException('Assigned patient unavailable.');
+    }
     let clinicianId = actorRole !== 'PATIENT' ? actorId : '';
     if (!clinicianId) {
       const request=await this.prisma.careRequest.findUnique({where:{patientId},select:{clinicianId:true}});
@@ -440,47 +465,49 @@ export class VisitService {
   }
 
   async startVisit(clinicianId: string, dto: StartVisitDto) {
-    // Check if idempotencyKey already exists
+    if (!dto?.patientId || !dto.templateId || !(await doctorPatientIds(this.prisma, clinicianId)).includes(dto.patientId)) {
+      throw new NotFoundException('Assigned patient or consultation template unavailable.');
+    }
     const idempotencyKey = dto.idempotencyKey || uuidv4();
-    const existing = await this.prisma.visit.findUnique({
-      where: { idempotencyKey },
-    });
+    const sameRequest = (visit: { clinicianId: string; patientId: string; templateId: string; appointmentId: string | null }) =>
+      visit.clinicianId === clinicianId && visit.patientId === dto.patientId &&
+      visit.templateId === dto.templateId && visit.appointmentId === (dto.appointmentId ?? null);
+    const existing = await this.prisma.visit.findUnique({ where: { idempotencyKey } });
     if (existing) {
+      if (!sameRequest(existing)) throw new ConflictException('This request has already been used.');
       return existing;
     }
-
-    // Get active template version
+    if (dto.appointmentId && !await this.prisma.appointment.findFirst({
+      where: { id: dto.appointmentId, patientId: dto.patientId, doctor: { userId: clinicianId } },
+    })) throw new NotFoundException('Appointment unavailable.');
     const template = await this.getTemplate(dto.templateId);
-    const activeVersion = template.versions.find((v) => v.status === FormTemplateStatus.ACTIVE) || template.versions[0];
-    if (!activeVersion) {
-      throw new BadRequestException('Template has no valid versions');
+    const activeVersion = template.versions.find(v => v.status === FormTemplateStatus.ACTIVE);
+    if (template.status !== FormTemplateStatus.ACTIVE || !activeVersion) {
+      throw new BadRequestException('Choose a published consultation template.');
     }
 
-    const visit = await this.prisma.visit.create({
-      data: {
-        patientId: dto.patientId,
-        clinicianId,
-        templateId: dto.templateId,
-        templateVersion: activeVersion.versionNumber,
-        appointmentId: dto.appointmentId,
-        status: VisitStatus.IN_PROGRESS,
-        startedAt: new Date(),
-        idempotencyKey,
-      },
-      include: {
-        template: true,
-      },
+    const prompts = activeVersion.sections.flatMap(section => [
+      section.title, ...section.questions.map(question => question.text),
+    ]).filter(Boolean).join('\n');
+    const result = await this.prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${idempotencyKey}))`;
+      const previous = await tx.visit.findUnique({where:{idempotencyKey}});
+      if (previous) {
+        if (!sameRequest(previous)) throw new ConflictException('This request has already been used.');
+        return { visit:previous, created:false };
+      }
+      const visit = await tx.visit.create({ data: {
+        patientId:dto.patientId, clinicianId, templateId:dto.templateId,
+        templateVersion:activeVersion.versionNumber, appointmentId:dto.appointmentId,
+        status:VisitStatus.IN_PROGRESS, startedAt:new Date(), idempotencyKey,
+        ...(prompts && prompts.length <= 8000 ? {draft:{create:{fields:{Brief:prompts}}}} : {}),
+      }, include:{template:true} });
+      await tx.auditEvent.create({data:{actorId:clinicianId,actorRole:'CLINICIAN',action:'VISIT_STARTED',
+        resourceType:'VISIT',resourceId:visit.id,source:'CLINICIAN',requestId:uuidv4()}});
+      return {visit, created:true};
     });
-
-    await this.audit.logEvent({
-      action: 'VISIT_STARTED',
-      actorId: clinicianId,
-      resourceType: 'VISIT',
-      resourceId: visit.id,
-      patientId: dto.patientId,
-      metadata: { templateId: dto.templateId, version: activeVersion.versionNumber },
-    });
-
+    const visit = result.visit;
+    if (!result.created) return visit;
     if (this.syncEngine) {
       this.syncEngine
         .onVisitScheduled(visit.id, dto.patientId, visit.createdAt)
@@ -492,9 +519,9 @@ export class VisitService {
     return visit;
   }
 
-  async getVisit(visitId: string) {
-    const visit = await this.prisma.visit.findUnique({
-      where: { id: visitId },
+  async getVisit(visitId: string, userId: string, role: string) {
+    const visit = await this.prisma.visit.findFirst({
+      where: { AND: [{ id: visitId }, await this.visitScope(userId, role)] },
       include: {
         template: {
           include: {
@@ -531,19 +558,24 @@ export class VisitService {
     return visit;
   }
 
-  async recordAnswer(visitId: string, answeredBy: string, dto: RecordAnswerDto) {
-    const visit = await this.prisma.visit.findUnique({
-      where: { id: visitId },
+  async recordAnswer(visitId: string, answeredBy: string, dto: RecordAnswerDto, role: string) {
+    const visit = await this.prisma.visit.findFirst({
+      where: { AND: [{ id: visitId, status: {in: [VisitStatus.SCHEDULED, VisitStatus.IN_PROGRESS]} }, await this.visitScope(answeredBy, role)] },
     });
     if (!visit) {
       throw new NotFoundException('Visit not found');
     }
 
+    const sources: VisitAnswerSource[] = role === 'PATIENT' ? ['PATIENT_PREVISIT', 'PATIENT_IN_VISIT'] : ['CLINICIAN_OBSERVED', 'PATIENT_IN_VISIT'];
+    if (!sources.includes(dto.source)) throw new BadRequestException('Invalid answer source.');
     const idempotencyKey = dto.idempotencyKey || uuidv4();
     const existing = await this.prisma.visitAnswer.findUnique({
       where: { idempotencyKey },
     });
     if (existing) {
+      if (existing.visitId !== visitId || existing.answeredBy !== answeredBy || existing.questionId !== dto.questionId) {
+        throw new ConflictException('This answer request has already been used.');
+      }
       return existing;
     }
 
@@ -569,7 +601,7 @@ export class VisitService {
   /// It creates a new row with source: CLINICIAN_EDITED, originalAnswerId pointing to the prior answer.
   async editAnswer(visitId: string, clinicianId: string, dto: EditAnswerDto) {
     const original = await this.prisma.visitAnswer.findUnique({
-      where: { id: dto.originalAnswerId },
+      where: { id: dto.originalAnswerId, visitId, visit: { clinicianId, status: {in: [VisitStatus.SCHEDULED, VisitStatus.IN_PROGRESS]} } },
     });
     if (!original) {
       throw new NotFoundException('Original answer not found');
@@ -608,9 +640,10 @@ export class VisitService {
     return newAnswer;
   }
 
-  async addNote(visitId: string, authorId: string, dto: AddVisitNoteDto) {
-    const visit = await this.prisma.visit.findUnique({
-      where: { id: visitId },
+  async addNote(visitId: string, authorId: string, dto: AddVisitNoteDto, role: string) {
+    if (dto.noteType && !['CLINICAL','SOAP','PROGRESS'].includes(dto.noteType)) throw new BadRequestException('Choose a clinical note type.');
+    const visit = await this.prisma.visit.findFirst({
+      where: { AND: [{ id: visitId, status: {in: [VisitStatus.SCHEDULED, VisitStatus.IN_PROGRESS]} }, await this.visitScope(authorId, role)] },
     });
     if (!visit) {
       throw new NotFoundException('Visit not found');
@@ -757,9 +790,9 @@ export class VisitService {
   // PRE-VISIT CHECK-IN & IMPORT
   // ==========================================
 
-  async getPatientVisits(patientId: string) {
+  async getPatientVisits(patientId: string, userId: string, role: string) {
     return this.prisma.visit.findMany({
-      where: { patientId },
+      where: { AND: [{ patientId }, await this.visitScope(userId, role)] },
       orderBy: { createdAt: 'desc' },
       include: {
         template: true,
@@ -769,9 +802,12 @@ export class VisitService {
   }
 
   async importPreVisitAnswers(visitId: string, preVisitAnswerIds: string[], clinicianId: string) {
+    const visit = await this.prisma.visit.findFirst({ where: { id: visitId, clinicianId, status: { in: [VisitStatus.SCHEDULED, VisitStatus.IN_PROGRESS] } } });
+    if (!visit) throw new NotFoundException('Active visit unavailable.');
     const preVisitAnswers = await this.prisma.visitAnswer.findMany({
       where: {
         id: { in: preVisitAnswerIds },
+        visit: { patientId: visit.patientId },
         source: VisitAnswerSource.PATIENT_PREVISIT,
       },
     });

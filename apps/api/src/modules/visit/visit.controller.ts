@@ -55,7 +55,7 @@ export class VisitController {
     @Req() req: any,
     @Body('versionNumber') versionNumber: number,
   ) {
-    return this.visitService.approveTemplate(id, versionNumber, req.user.id);
+    return this.visitService.approveTemplate(id, versionNumber, req.user.id, req.user.role);
   }
 
   @Get()
@@ -99,17 +99,18 @@ export class VisitController {
   }
 
   @Get(':id')
-  async getVisit(@Param('id') id: string) {
-    return this.visitService.getVisit(id);
+  async getVisit(@Param('id') id: string, @Req() req: any) {
+    return this.visitService.getVisit(id, req.user.id, req.user.role);
   }
 
   @Post(':id/answers')
+  @Roles(UserRole.PATIENT, UserRole.CLINICIAN)
   async recordAnswer(
     @Param('id') id: string,
     @Req() req: any,
     @Body() dto: RecordAnswerDto,
   ) {
-    return this.visitService.recordAnswer(id, req.user.id, dto);
+    return this.visitService.recordAnswer(id, req.user.id, dto, req.user.role);
   }
 
   @Post(':id/answers/edit')
@@ -129,7 +130,7 @@ export class VisitController {
     @Req() req: any,
     @Body() dto: AddVisitNoteDto,
   ) {
-    return this.visitService.addNote(id, req.user.id, dto);
+    return this.visitService.addNote(id, req.user.id, dto, req.user.role);
   }
 
   @Get(':id/draft')
@@ -174,7 +175,7 @@ export class VisitController {
     UserRole.MEDICAL_ADMIN,
     UserRole.SUPER_ADMIN,
   )
-  async getPatientVisits(@Param('patientId') patientId: string) {
-    return this.visitService.getPatientVisits(patientId);
+  async getPatientVisits(@Param('patientId') patientId: string, @Req() req: any) {
+    return this.visitService.getPatientVisits(patientId, req.user.id, req.user.role);
   }
 }

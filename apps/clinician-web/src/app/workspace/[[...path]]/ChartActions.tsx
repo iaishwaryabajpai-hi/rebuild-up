@@ -86,7 +86,7 @@ const PRESET_DRUGS = [
   { label: 'Ondansetron 4 mg (GI Tolerance PRN)', genericName: 'Ondansetron', brandName: 'Emeset', formulation: 'Orally Disintegrating Tablet', route: 'Oral', strength: '4 mg', doseValue: '4', doseUnit: 'mg', frequency: 'PRN', sigText: 'Take 4 mg orally every 8 hours as needed for nausea.' },
 ];
 
-export function PrescribeMedication({ patientId, save }: { patientId: string; save: Save }) {
+export function PrescribeMedication({ patientId, save, initiallyOpen }: { initiallyOpen?: boolean; patientId: string; save: Save }) {
   const { authFetch } = useClinicianAuth();
   const [check, setCheck] = useState<SafetyCheck | null>(null);
   const [review, setReview] = useState<Record<string, string> | null>(null);
@@ -124,7 +124,7 @@ export function PrescribeMedication({ patientId, save }: { patientId: string; sa
   }
 
   return (
-    <details className="wp-panel">
+    <details className="wp-panel" open={initiallyOpen || undefined}>
       <summary>Prescribe new medication</summary>
       <form
         className="wp-message"

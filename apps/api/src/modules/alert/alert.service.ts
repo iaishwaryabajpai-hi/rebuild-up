@@ -207,4 +207,47 @@ export class AlertService {
 
     return updated;
   }
+
+  async escalateAlert(alertId: string, actorId: string, reason?: string, role?: string) {
+    const alert = await this.prisma.alert.findUnique({ where: { id: alertId } });
+    if (!alert || (role === 'CLINICIAN' && !(await doctorPatientIds(this.prisma, actorId)).includes(alert.patientId))) {
+      throw new NotFoundException('Alert not found');
+    }
+    if (alert.status === AlertStatus.RESOLVED || alert.status === AlertStatus.DISMISSED) {
+      throw new BadRequestException('Resolved or dismissed alerts cannot be escalated');
+    }
+    if (alert.severity === AlertSeverity.URGENT) {
+      throw new BadRequestException('Alert is already escalated to Urgent');
+    }
+    const cleanReason = reason?.trim();
+    if (!cleanReason) {
+      throw new BadRequestException('Escalation reason is required');
+    }
+
+    const updated = await this.prisma.alert.update({
+      where: { id: alertId },
+      data: {
+        severity: AlertSeverity.URGENT,
+        status: alert.status === AlertStatus.OPEN ? AlertStatus.ACKNOWLEDGED : alert.status,
+        acknowledgedBy: alert.acknowledgedBy || actorId,
+        acknowledgedAt: alert.acknowledgedAt || new Date(),
+        snoozedUntil: null,
+      },
+    });
+
+    await this.audit.logEvent({
+      action: 'ALERT_ESCALATED',
+      actorId,
+      resourceType: 'ALERT',
+      resourceId: alertId,
+      patientId: alert.patientId,
+      metadata: {
+        previousSeverity: alert.severity,
+        newSeverity: AlertSeverity.URGENT,
+        reason: cleanReason,
+      },
+    });
+
+    return updated;
+  }
 }

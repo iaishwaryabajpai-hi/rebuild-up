@@ -10,6 +10,7 @@ import {
   Query,
   UseGuards,
   Req,
+  BadRequestException,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { OnboardingStage, UserRole } from '@prisma/client';
@@ -379,6 +380,47 @@ export class PatientController {
     if (req.user.role === UserRole.CLINICIAN) await this.patientService.requireDoctorPatient(req.user.id, id);
     if (latest === 'true') return this.patientService.latestVitalsByType(id);
     return this.patientService.getPatientVitals(id, limit ? parseInt(limit, 10) : 50);
+  }
+
+  @Post(':id/vitals')
+  @Roles(
+    UserRole.CLINICIAN,
+    UserRole.COACH,
+    UserRole.MEDICAL_ADMIN,
+    UserRole.SUPER_ADMIN,
+  )
+  async recordPatientVital(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body() dto: { type: string; value: number; unit: string },
+  ) {
+    if (req.user.role === UserRole.CLINICIAN) await this.patientService.requireDoctorPatient(req.user.id, id);
+    const allowedTypes = [
+      'WEIGHT',
+      'WAIST_CIRCUMFERENCE',
+      'BLOOD_PRESSURE_SYSTOLIC',
+      'BLOOD_PRESSURE_DIASTOLIC',
+      'HEART_RATE',
+      'HEIGHT',
+      'STEPS',
+    ];
+    if (!dto?.type || !allowedTypes.includes(dto.type)) {
+      throw new BadRequestException('Select a supported vital type.');
+    }
+    const numericValue = Number(dto.value);
+    if (!Number.isFinite(numericValue) || numericValue <= 0) {
+      throw new BadRequestException('Measurement value must be greater than zero.');
+    }
+    const unit = dto.unit?.trim();
+    if (!unit) {
+      throw new BadRequestException('Measurement unit is required.');
+    }
+    return this.patientService.logVital(id, {
+      type: dto.type,
+      value: numericValue,
+      unit,
+      source: 'CLINICIAN_ENTERED',
+    });
   }
 
   @Post(':id/messages/resolve')

@@ -99,9 +99,10 @@ export class CarePlanController {
   @Roles(UserRole.CLINICIAN, UserRole.COACH, UserRole.MEDICAL_ADMIN, UserRole.SUPER_ADMIN)
   async addConstraint(
     @Param('id') id: string,
+    @Req() req: any,
     @Body() dto: { type: string; description: string; source: string },
   ) {
-    return this.carePlanService.addConstraint(id, dto);
+    return this.carePlanService.addConstraint(id, dto, req.user.id, req.user.role);
   }
 
   @Post(':id/tasks')
@@ -133,6 +134,6 @@ export class CarePlanController {
       }>;
     },
   ) {
-    return this.carePlanService.assignMovementProtocol(patientId, req.user.id, dto);
+    return this.carePlanService.assignMovementProtocol(patientId, req.user.id, dto, req.user.role);
   }
 }

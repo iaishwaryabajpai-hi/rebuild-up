@@ -540,22 +540,40 @@ export class CarePlanService {
     });
   }
 
-  async addConstraint(carePlanId: string, dto: { type: string; description: string; source: string }) {
+  async addConstraint(
+    carePlanId: string,
+    dto: { type: string; description: string; source: string },
+    actorId?: string,
+    role?: string,
+  ) {
+    const description = dto.description?.trim();
+    if (!description) {
+      throw new BadRequestException('Constraint description is required.');
+    }
+
     const activeVersion = await this.prisma.carePlanVersion.findFirst({
       where: { carePlanId, status: CarePlanStatus.ACTIVE },
       orderBy: { versionNumber: 'desc' },
+      include: { carePlan: { select: { patientId: true } } },
     });
 
     if (!activeVersion) {
       throw new NotFoundException('Active care plan version not found');
+    }
+    if (
+      role === 'CLINICIAN' &&
+      actorId &&
+      !(await doctorPatientIds(this.prisma, actorId)).includes(activeVersion.carePlan.patientId)
+    ) {
+      throw new NotFoundException('Care plan unavailable');
     }
 
     return this.prisma.carePlanConstraint.create({
       data: {
         carePlanVersionId: activeVersion.id,
         type: dto.type || 'DIETARY',
-        description: dto.description,
-        source: dto.source || 'Care Team',
+        description,
+        source: dto.source?.trim() || 'Care Team',
       },
     });
   }
@@ -612,7 +630,14 @@ export class CarePlanService {
       schedule?: string;
       recurrence?: string;
     }>;
-  }) {
+  }, role?: string) {
+    if (role === 'CLINICIAN' && !(await doctorPatientIds(this.prisma, actorId)).includes(patientId)) {
+      throw new NotFoundException('Patient unavailable');
+    }
+    if (!dto.protocolName?.trim() || !Array.isArray(dto.exercises) || !dto.exercises.length) {
+      throw new BadRequestException('Protocol name and at least one exercise are required.');
+    }
+
     let carePlan = await this.prisma.carePlan.findFirst({
       where: { patientId, status: CarePlanStatus.ACTIVE },
       include: {

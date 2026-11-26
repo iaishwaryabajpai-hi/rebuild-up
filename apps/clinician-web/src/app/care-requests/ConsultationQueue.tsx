@@ -12,6 +12,7 @@ const displayTime = new Intl.DateTimeFormat('en-IN', {
 const planNames: Record<string, string> = { core: 'Core', premium: 'Premium', max: 'Max' };
 
 interface CareRequest {
+  patientId: string;
   clinicianId?:string;
   id: string;
   basic: { firstName: string; lastName: string; age: number; phone: string; heightCm: number; weightKg: number; city?: string; pincode?: string; activity?: string; priority?: string; targetWeightKg?: number; previousAttempts?: string };
@@ -272,6 +273,7 @@ export function ConsultationQueue({ initialRequestId = '', embedded = false }: {
           {selected.callPreferredAt && !selected.scheduledAt && <p><strong>Patient’s preferred call time</strong> {displayTime.format(new Date(selected.callPreferredAt))} IST</p>}
           {canSchedule && selected.callMethod === 'phone' && selected.basic.phone && <p><a href={'tel:' + selected.basic.phone.replace(/[^+0-9]/g, '')}>Call patient</a></p>}
           {canSchedule && selected.callMethod === 'video' && !selected.dailyRoom && selected.callJoinUrl?.startsWith('https://') && <p><a href={selected.callJoinUrl} target="_blank" rel="noreferrer">Open meeting link</a></p>}
+          {canSchedule && selected.patientId && <p><a href={'/workspace/patients/'+encodeURIComponent(selected.patientId)+'/visit'} target="_blank" rel="noreferrer">Open consultation notes in a new tab</a></p>}
           {room && <section><iframe title="Private telehealth consultation" src={room} allow="camera; microphone; fullscreen; display-capture" referrerPolicy="no-referrer" style={{width:"100%",height:"55vh",border:0}}/><button onClick={()=>setRoom('')}>Leave consultation</button></section>}
           {canSchedule && selected.dailyRoom && <DelegateTask key={selected.id} sourceId={selected.id} sourceType="VIDEO"/>}
           {canSchedule && selected.dailyRoom && !room && <button type="button" onClick={joinVideo} disabled={busy}>Join private video call</button>}

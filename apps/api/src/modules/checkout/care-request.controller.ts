@@ -83,7 +83,7 @@ class ChatMessage {
 }
 
 const consultationView = {
-  id: true, clinicianId:true, basic: true, plan: true, intake: true, submittedAt: true, scheduledAt: true, callRequestedAt: true, callPreferredAt: true, preparationDone: true, callMethod: true, callJoinUrl: true, dailyRoom: true, remindEmail: true, remindSms: true,
+  id: true, patientId: true, clinicianId:true, basic: true, plan: true, intake: true, submittedAt: true, scheduledAt: true, callRequestedAt: true, callPreferredAt: true, preparationDone: true, callMethod: true, callJoinUrl: true, dailyRoom: true, remindEmail: true, remindSms: true,
   clinician: { select: { profile: { select: { firstName: true, lastName: true } } } },
 } satisfies Prisma.CareRequestSelect;
 

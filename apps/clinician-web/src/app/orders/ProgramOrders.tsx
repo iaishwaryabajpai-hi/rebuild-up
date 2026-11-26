@@ -28,7 +28,7 @@ const label = (value: string) => value.toLowerCase().replaceAll('_', ' ');
 const displayTime = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
 const patientName = (order: ProgramOrder) => [order.patient?.profile?.firstName, order.patient?.profile?.lastName].filter(Boolean).join(' ') || 'Patient name unavailable';
 
-export function ProgramOrders() {
+export function ProgramOrders({initialOrder = ''}: {initialOrder?: string} = {}) {
   const { authFetch, token,user } = useClinicianAuth();
   const fetchRef = useRef(authFetch);
   fetchRef.current = authFetch;
@@ -41,7 +41,7 @@ export function ProgramOrders() {
   const [fields,setFields]=useState(['Patient','Status']);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('');
-  const [selection, setSelection] = useState('');
+  const [selection, setSelection] = useState(initialOrder);
   const [error, setError] = useState(false);
   const [refresh, setRefresh] = useState(0);
 
@@ -136,7 +136,27 @@ export function ProgramOrders() {
         <h3>Payment</h3>
         <p>{selected.payments?.[0] ? label(selected.payments[0].status) : 'Payment status unavailable'}</p>
         {selected.payments?.[0]?.razorpayPaymentId && <p>Payment reference <code>{selected.payments[0].razorpayPaymentId}</code></p>}
-        {selected.payments?.[0]?.refunds?.length ? <p>Refund · {label(selected.payments[0].refunds[0].status)}</p> :
+        {selected.payments?.[0]?.refunds?.length ? <>
+          <p>Refund · {label(selected.payments[0].refunds[0].status)}</p>
+          {user?.role === 'MEDICAL_ADMIN' && selected.careRequest && ['REQUESTED', 'PROCESSING', 'INITIATED'].includes(selected.payments[0].refunds[0].status) && (
+            <button type="button" disabled={routing} onClick={async () => {
+              setRouting(true);
+              setRouteError('');
+              try {
+                const response = await fetchRef.current(api + '/care-operations/' + selected.careRequest!.id + '/refunds/' + selected.payments![0].refunds![0].id + '/process', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                });
+                if (!response.ok) throw new Error((await response.json()).message || 'Refund processing failed.');
+                setRefresh(value => value + 1);
+              } catch (error) {
+                setRouteError(error instanceof Error ? error.message : 'Refund processing failed.');
+              } finally {
+                setRouting(false);
+              }
+            }}>Approve &amp; process refund</button>
+          )}
+        </> :
           selected.careRequest && selected.payments?.[0]?.status==='CAPTURED' && ['CLINICIAN','MEDICAL_ADMIN'].includes(user?.role || '') &&
           <details key={selected.id}><summary>Request order refund</summary><form onSubmit={async event=>{
             event.preventDefault();setRouting(true);setRouteError('');

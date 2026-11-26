@@ -2,9 +2,10 @@ import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { MedicationService } from '../../src/modules/medication/medication.service';
 import { CarePlanService } from '../../src/modules/care-plan/care-plan.service';
 import { VisitService } from '../../src/modules/visit/visit.service';
+import { AlertService } from '../../src/modules/alert/alert.service';
 import { PrismaService } from '../../src/common/prisma/prisma.service';
 import { AuditService } from '../../src/modules/audit/audit.service';
-import { MedicationStatus, CarePlanStatus, VisitAnswerSource } from '@prisma/client';
+import { MedicationStatus, CarePlanStatus, VisitAnswerSource, AlertSeverity, AlertStatus } from '@prisma/client';
 
 describe('Rebuild Up — Clinical Invariants Verification', () => {
   let mockPrisma: any;
@@ -230,6 +231,98 @@ describe('Rebuild Up — Clinical Invariants Verification', () => {
           'MEDICAL_ADMIN',
         ),
       ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('Alert Escalation & Care Plan Constraint Validation', () => {
+    it('escalates an attention alert to URGENT, logs audit, and blocks resolved or empty reasons', async () => {
+      mockPrisma = {
+        alert: {
+          findUnique: jest.fn()
+            .mockResolvedValueOnce({
+              id: 'al-1',
+              patientId: 'patient-01',
+              severity: AlertSeverity.ATTENTION,
+              status: AlertStatus.OPEN,
+              acknowledgedBy: null,
+              acknowledgedAt: null,
+            })
+            .mockResolvedValueOnce({
+              id: 'al-2',
+              patientId: 'patient-01',
+              severity: AlertSeverity.CLINICAL_REVIEW,
+              status: AlertStatus.RESOLVED,
+            }),
+          update: jest.fn().mockImplementation((args) =>
+            Promise.resolve({ id: 'al-1', ...args.data }),
+          ),
+        },
+        careRequest: { findMany: jest.fn().mockResolvedValue([{ patientId: 'patient-01' }]) },
+        carePlan: { findMany: jest.fn().mockResolvedValue([]) },
+        user: { findMany: jest.fn().mockResolvedValue([]) },
+      };
+
+      const alertService = new AlertService(mockPrisma as PrismaService, mockAudit as AuditService);
+
+      const escalated = await alertService.escalateAlert(
+        'al-1',
+        'doctor-01',
+        'Persistent resting tachycardia',
+        'CLINICIAN',
+      );
+
+      expect(escalated.severity).toBe(AlertSeverity.URGENT);
+      expect(escalated.status).toBe(AlertStatus.ACKNOWLEDGED);
+      expect(mockAudit.logEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'ALERT_ESCALATED',
+          resourceId: 'al-1',
+          metadata: expect.objectContaining({
+            previousSeverity: AlertSeverity.ATTENTION,
+            newSeverity: AlertSeverity.URGENT,
+            reason: 'Persistent resting tachycardia',
+          }),
+        }),
+      );
+
+      await expect(
+        alertService.escalateAlert('al-2', 'doctor-01', 'Need urgent review', 'CLINICIAN'),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('rejects blank care plan constraints and isolates unassigned clinicians', async () => {
+      mockPrisma = {
+        carePlanVersion: {
+          findFirst: jest.fn().mockResolvedValue({
+            id: 'cpv-1',
+            carePlanId: 'cp-1',
+            carePlan: { patientId: 'patient-99' },
+          }),
+        },
+        careRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        carePlan: { findMany: jest.fn().mockResolvedValue([]) },
+        user: { findMany: jest.fn().mockResolvedValue([]) },
+      };
+
+      const carePlanService = new CarePlanService(mockPrisma as PrismaService, mockAudit as AuditService);
+
+      await expect(
+        carePlanService.addConstraint(
+          'cp-1',
+          { type: 'DIETARY', description: '   ', source: 'Dr. Priya' },
+          'doctor-01',
+          'CLINICIAN',
+        ),
+      ).rejects.toThrow(BadRequestException);
+
+      await expect(
+        carePlanService.addConstraint(
+          'cp-1',
+          { type: 'DIETARY', description: 'Avoid grapefruit', source: 'Dr. Priya' },
+          'doctor-01',
+          'CLINICIAN',
+        ),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });

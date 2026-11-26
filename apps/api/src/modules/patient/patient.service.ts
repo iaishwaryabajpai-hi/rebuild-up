@@ -753,7 +753,7 @@ export class PatientService {
           createdAt: true,
           profile: true,
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
       }),
     ]);
 
@@ -1458,15 +1458,22 @@ export class PatientService {
     };
   }
 
-  async startIntake(clinicianId:string, data:{firstName:string;lastName:string;email:string;heightCm?:number;weightKg?:number}) {
+  async startIntake(clinicianId:string, data:Pick<OnboardPatientDto,'firstName'|'lastName'|'email'|'heightCm'|'weightKg'|'phone'|'dateOfBirth'|'gender'|'allergiesMed'>) {
     if (!data || [data.firstName,data.lastName,data.email].some(v=>typeof v!=='string' || !v.trim() || v.length>254) ||
         !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email) ||
         [data.heightCm,data.weightKg].some(v=>v!=null && (!Number.isFinite(v) || v<=0))) throw new BadRequestException('Check patient details.');
+    const dob = data.dateOfBirth ? new Date(data.dateOfBirth + 'T00:00:00Z') : undefined;
+    if (dob && (!/^\d{4}-\d{2}-\d{2}$/.test(data.dateOfBirth!) || !Number.isFinite(dob.getTime()) ||
+        dob.toISOString().slice(0,10) !== data.dateOfBirth || dob.getTime() > Date.now())) throw new BadRequestException('Check the date of birth.');
+    if (data.phone && (typeof data.phone !== 'string' || !/^[+\d][\d ()-]{5,23}$/.test(data.phone))) throw new BadRequestException('Check the phone number.');
+    if (data.gender && (typeof data.gender !== 'string' || data.gender.length > 80)) throw new BadRequestException('Check the recorded gender.');
+    if (data.allergiesMed && (!Array.isArray(data.allergiesMed) || data.allergiesMed.length > 50 ||
+        data.allergiesMed.some(value => typeof value !== 'string' || !value.trim() || value.length > 200))) throw new BadRequestException('Check the recorded medication allergies.');
     const passwordHash = await bcrypt.hash(randomUUID(),12);
     try {
       return await this.prisma.$transaction(async tx=>{
         const patient = await tx.user.create({data:{role:'PATIENT',email:data.email.trim().toLowerCase(),passwordHash,
-          profile:{create:{firstName:data.firstName.trim(),lastName:data.lastName.trim(),heightCm:data.heightCm}}},select:{id:true}});
+          profile:{create:{firstName:data.firstName.trim(),lastName:data.lastName.trim(),heightCm:data.heightCm,phone:data.phone || undefined,dateOfBirth:dob,gender:data.gender || undefined,allergiesMed:data.allergiesMed || []}}},select:{id:true}});
         await tx.carePlan.create({data:{patientId:patient.id,createdBy:clinicianId,status:'DRAFT'}});
         if (data.weightKg) await tx.vital.create({data:{patientId:patient.id,type:'WEIGHT',unit:'kg',value:data.weightKg,source:'CLINICIAN_ENTERED',measuredAt:new Date()}});
         return patient;

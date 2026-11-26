@@ -84,4 +84,20 @@ export class AlertController {
   ) {
     return this.alertService.resolveAlert(id, req.user.id, resolutionNotes, req.user.role);
   }
+
+  @Patch(':id/escalate')
+  @Roles(
+    UserRole.CLINICIAN,
+    UserRole.COACH,
+    UserRole.COORDINATOR,
+    UserRole.MEDICAL_ADMIN,
+    UserRole.SUPER_ADMIN,
+  )
+  async escalateAlert(
+    @Param('id') id: string,
+    @Req() req: any,
+    @Body('reason') reason?: string,
+  ) {
+    return this.alertService.escalateAlert(id, req.user.id, reason, req.user.role);
+  }
 }
