@@ -42,7 +42,7 @@ body {
   color: var(--ink);
   min-height: 100vh;
   line-height: 1.5;
-  padding-top: 38px;
+  padding-top: 0;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -328,3 +328,21 @@ button {
   background-color: var(--mist);
   color: var(--slate);
 }
+
+.doctor-workspace { min-height:100vh;background:#f4f6f1;color:#203327 }
+.practice-bar,.record-tabs { display:flex;align-items:center;gap:16px;flex-wrap:wrap }
+.practice-bar { padding:16px clamp(16px,4vw,60px);background:white;border-bottom:1px solid #d5ded2 }
+.practice-bar nav { display:flex;gap:18px;flex:1 }
+.practice-bar a { color:#274b30;text-decoration:none }.practice-bar a:hover { text-decoration:underline }
+.clinical-roster { max-width:1400px;margin:auto;padding:clamp(16px,4vw,48px) }
+.roster-layout { display:grid;grid-template-columns:minmax(230px,1fr) minmax(0,2.5fr);gap:20px;align-items:start;margin-top:22px }
+.roster-list,.record-placeholder { padding:18px;background:white;border:1px solid #cbd5c8;border-radius:12px }
+.clinical-roster h2,.clinical-roster h3 { margin:10px 0 8px }
+.clinical-roster p,.clinical-roster dl {margin:8px 0 14px}
+.clinical-roster input:not([type=checkbox]),.clinical-roster select {padding:9px;border:1px solid #9eae9f;border-radius:6px}
+.roster-list input {display:block;width:100%;margin:5px 0 12px}
+.clinical-roster button,.practice-bar button {padding:7px 12px;border:1px solid #bdcbbb;background:#fff;color:#23452c;border-radius:7px;cursor:pointer}
+.clinical-roster button[aria-pressed=true] {background:#e4efdf;border-color:#507b50}
+.clinical-roster button:disabled {opacity:.6;cursor:default}
+.record-tabs {gap:6px;border-bottom:1px solid #d5ded2;padding-bottom:12px;margin:16px 0}
+@media(max-width:760px){.roster-layout{grid-template-columns:1fr}.practice-bar nav{order:2;flex-basis:100%}.clinical-roster form{flex-wrap:wrap}.clinical-roster input{max-width:100%}}

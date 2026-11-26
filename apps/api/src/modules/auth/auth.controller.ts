@@ -1,7 +1,7 @@
-import { Controller, Post, Get, Body, Query, UseGuards, Req, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, ForbiddenException, Post, Get, Body, Query, UseGuards, Req, HttpCode, HttpStatus } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { AuthService } from './auth.service';
-import { IsEmail, IsString, MinLength, IsEnum, IsOptional } from 'class-validator';
+import { IsEmail, IsString, MinLength, MaxLength, Matches, IsEnum, IsOptional } from 'class-validator';
 import { UserRole } from '@prisma/client';
 
 // ── DTOs ────────────────────────────────────────────────────────────────────
@@ -29,10 +29,31 @@ class RegisterDto {
 }
 
 class LoginDto {
+  @IsOptional()
   @IsEmail()
-  email!: string;
+  email?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-zA-Z0-9_.-]{3,32}$/)
+  username?: string;
 
   @IsString()
+  password!: string;
+}
+
+class GoogleSetupDto {
+  @IsString()
+  @MaxLength(4096)
+  setupToken!: string;
+
+  @IsString()
+  @Matches(/^[a-zA-Z0-9_.-]{3,32}$/)
+  username!: string;
+
+  @IsString()
+  @MinLength(8)
+  @MaxLength(72)
   password!: string;
 }
 
@@ -42,8 +63,9 @@ class RefreshDto {
 }
 
 class GoogleLoginDto {
+  @IsOptional()
   @IsEmail()
-  email!: string;
+  email?: string;
 
   @IsOptional()
   @IsString()
@@ -132,7 +154,10 @@ export class AuthController {
 
   @Post('register')
   async register(@Body() dto: RegisterDto) {
-    return this.authService.register(dto);
+    if (dto.role !== UserRole.PATIENT || dto.organizationId) {
+      throw new ForbiddenException('Public registration is for patient accounts.');
+    }
+    return this.authService.register({ ...dto, email: dto.email.trim().toLowerCase() });
   }
 
   @Post('login')
@@ -145,6 +170,12 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async loginWithGoogle(@Body() dto: GoogleLoginDto) {
     return this.authService.loginWithGoogle(dto);
+  }
+
+  @Post('google/setup')
+  @HttpCode(HttpStatus.OK)
+  async finishGoogleSetup(@Body() dto: GoogleSetupDto) {
+    return this.authService.finishGoogleSetup(dto);
   }
 
   @Post('otp/send')

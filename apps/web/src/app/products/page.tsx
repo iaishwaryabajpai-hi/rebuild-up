@@ -135,9 +135,9 @@ export default function ProductsPage() {
 
           {/* Display Headline */}
           <h1 className="font-serif text-[42px] sm:text-[56px] lg:text-[70px] leading-[1.08] tracking-[-0.015em] text-white font-normal mb-6 max-w-4xl mx-auto">
-            Products &<br />
+            Choose the program<br />
             <em className="font-serif italic font-normal text-[#9EC490]">
-              Clinical Formulations.
+              that fits your needs.
             </em>
           </h1>
 

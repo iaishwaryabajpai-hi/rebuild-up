@@ -107,17 +107,15 @@ export const OnboardingJourneyModal: React.FC<OnboardingJourneyModalProps> = ({
     setStep(4); // Move to Doctor Consultation Pending
   };
 
+  const [planStatus,setPlanStatus]=useState('');
   const handleDoctorApprove = async () => {
     setIsApproving(true);
     try {
-      await api.approveMyPlan({
-        drug: primaryGoal === 'PCOS' ? 'Metformin XR + Inositol' : 'Semaglutide',
-        dose: primaryGoal === 'PCOS' ? '500 mg' : '0.5 mg',
-      });
-      setStep(5); // Approved & Active!
-    } catch (e: any) {
-      console.warn('Could not approve plan via API:', e);
-      setStep(5);
+      const today=await api.getTodayView();
+      if(today.activeCarePlan?.currentVersion)setStep(5);
+      else setPlanStatus('Your clinical team has not published a care plan yet.');
+    } catch {
+      setPlanStatus('Could not load plan status. Please try again.');
     } finally {
       setIsApproving(false);
     }
@@ -382,35 +380,8 @@ export const OnboardingJourneyModal: React.FC<OnboardingJourneyModalProps> = ({
                 </Text>
               </View>
 
-              {/* Clinical Safety Protocol Alert */}
-              <View style={styles.clinicalGateCard}>
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <Icon name="shield" size={24} color="#B45309" />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.gateTitle}>Awaiting Doctor Consultation & Approval</Text>
-                    <Text style={styles.gateDesc}>
-                      In accordance with NMC medical regulations, prescription GLP-1 medications and at-home nurse injection visits remain locked until Dr. Priya Sharma, MD conducts your initial video consultation and approves your prescription.
-                    </Text>
-                  </View>
-                </View>
-              </View>
-
-              {/* Consultation Details Card */}
-              <View style={styles.consultCard}>
-                <Text style={styles.consultCardHeading}>Scheduled Video Consultation</Text>
-                <View style={styles.timingRow}>
-                  <Icon name="videocam" size={18} color={Colors.primary} />
-                  <Text style={styles.timingText}>Today · Direct Video Link with Dr. Priya Sharma, MD</Text>
-                </View>
-                <Text style={styles.notesLabel}>Physician Clinical Evaluation Notes:</Text>
-                <TextInput
-                  style={styles.notesInput}
-                  multiline
-                  value={consultNotes}
-                  onChangeText={setConsultNotes}
-                />
-              </View>
-
+              <Text style={styles.gateTitle}>Clinical care plan</Text>
+              <Text style={styles.gateDesc}>{planStatus || 'Your doctor will publish your plan after the consultation.'}</Text>
               <TouchableOpacity
                 style={styles.approveConsultBtn}
                 onPress={handleDoctorApprove}
@@ -423,7 +394,7 @@ export const OnboardingJourneyModal: React.FC<OnboardingJourneyModalProps> = ({
                   <>
                     <Icon name="verified" size={18} color="#FFFFFF" />
                     <Text style={styles.approveConsultBtnText}>
-                      Complete Consultation & Authorize Prescription
+                      Check care plan status
                     </Text>
                   </>
                 )}
@@ -440,30 +411,8 @@ export const OnboardingJourneyModal: React.FC<OnboardingJourneyModalProps> = ({
                 </View>
                 <Text style={styles.celebrationTitle}>Clinical Care Plan Authorized!</Text>
                 <Text style={styles.celebrationSub}>
-                  Dr. Priya Sharma, MD has approved your prescription protocol. Your at-home nurse injection visits, cold-chain live tracking, and dedicated care channels are now fully active.
+                  Your care plan is available. Open your dashboard to see the instructions recorded by your clinical team.
                 </Text>
-
-                <View style={styles.unlockedSummaryBox}>
-                  <View style={styles.unlockedRow}>
-                    <Icon name="medication" size={18} color="#15803D" />
-                    <Text style={styles.unlockedText}>
-                      Active Rx: <Text style={{ fontWeight: '700' }}>Semaglutide 0.5 mg Sub-Q</Text>
-                    </Text>
-                  </View>
-                  <View style={styles.unlockedRow}>
-                    <Icon name="home_health" size={18} color="#2563EB" />
-                    <Text style={styles.unlockedText}>
-                      Visiting Specialist: <Text style={{ fontWeight: '700' }}>Nurse Priya K. (2.4 km)</Text>
-                    </Text>
-                  </View>
-                  <View style={styles.unlockedRow}>
-                    <Icon name="chat" size={18} color="#9333EA" />
-                    <Text style={styles.unlockedText}>
-                      Dedicated channels unlocked for Doctor & Visiting Nurse
-                    </Text>
-                  </View>
-                </View>
-
                 <TouchableOpacity style={styles.launchAppBtn} onPress={handleFinishOnboarding} activeOpacity={0.88}>
                   <Text style={styles.launchAppBtnText}>Enter My Clinical Dashboard →</Text>
                 </TouchableOpacity>

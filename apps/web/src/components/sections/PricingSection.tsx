@@ -106,7 +106,7 @@ export function PricingSection() {
 
   const handleSelectPlan = (plan: PricingPlan) => {
     const cycleParam = billingCycle === 'quarterly' ? '&billing=quarterly' : '';
-    window.location.href = `/checkout?plan=${plan.id}${cycleParam}`;
+    window.location.href = `/care?plan=${plan.id}${cycleParam}`;
   };
   return (
     <>

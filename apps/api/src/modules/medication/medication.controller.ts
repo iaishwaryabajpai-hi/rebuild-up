@@ -89,7 +89,7 @@ export class MedicationController {
   @Post()
   @Roles(UserRole.CLINICIAN, UserRole.MEDICAL_ADMIN)
   async prescribeMedication(@Req() req: any, @Body() dto: PrescribeMedicationDto) {
-    return this.medicationService.prescribeMedication(req.user.id, dto);
+    return this.medicationService.prescribeMedication(req.user.id, dto, req.user.role);
   }
 
   @Post(':id/prescriptions')
@@ -99,7 +99,7 @@ export class MedicationController {
     @Req() req: any,
     @Body() dto: UpdatePrescriptionDto,
   ) {
-    return this.medicationService.updatePrescription(id, req.user.id, dto);
+    return this.medicationService.updatePrescription(id, req.user.id, dto, req.user.role);
   }
 
   @Patch(':id/status')
@@ -110,6 +110,6 @@ export class MedicationController {
     @Body('status') status: MedicationStatus,
     @Body('reason') reason?: string,
   ) {
-    return this.medicationService.updateStatus(id, req.user.id, status, reason);
+    return this.medicationService.updateStatus(id, req.user.id, status, reason, req.user.role);
   }
 }

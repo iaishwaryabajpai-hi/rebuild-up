@@ -67,48 +67,6 @@ export const CareScreen: React.FC<CareScreenProps> = ({
     }
   };
 
-  const handleNurseDone = async (visitId: string) => {
-    setIsSigningNurse(true);
-    try {
-      const res = await api.nurseConfirmDone(visitId);
-      showToast(res.message || '✓ Nurse sign-off recorded');
-      const fresh = await api.getTodayView();
-      if (fresh) setTodayData(fresh);
-    } catch (e: any) {
-      showToast('⚠️ Could not record nurse sign-off: ' + (e.message || 'Error'));
-    } finally {
-      setIsSigningNurse(false);
-    }
-  };
-
-  const handleApproveNurseRequest = async (visitId: string) => {
-    setIsApprovingNurse(true);
-    try {
-      const res = await api.approveVisitRequest(visitId);
-      showToast(res.message || '✓ Nurse visit request approved and slot locked');
-      const fresh = await api.getTodayView();
-      if (fresh) setTodayData(fresh);
-    } catch (e: any) {
-      showToast('⚠️ Could not approve request: ' + (e.message || 'Error'));
-    } finally {
-      setIsApprovingNurse(false);
-    }
-  };
-
-  const handleAdministerInjection = async (visitId: string) => {
-    setIsAdministering(true);
-    try {
-      await api.administerInjection(visitId);
-      showToast('✓ Dose verified & recorded to clinical record by visiting nurse');
-      const fresh = await api.getTodayView();
-      if (fresh) setTodayData(fresh);
-    } catch (e: any) {
-      showToast('⚠️ Could not verify administration: ' + (e.message || 'Error'));
-    } finally {
-      setIsAdministering(false);
-    }
-  };
-
   // Dual-channel Chat state: One dedicated channel for Doctor, one for Nurse
   const [activeChatChannel, setActiveChatChannel] = useState<'DOCTOR' | 'NURSE'>('DOCTOR');
   const [doctorMessages, setDoctorMessages] = useState<MessageItem[]>([]);
@@ -203,11 +161,10 @@ export const CareScreen: React.FC<CareScreenProps> = ({
         'DOCTOR'
       );
       setConsultBooked(true);
-      showToast('✓ Doctor Consultation booked with Dr. Priya Sharma');
+      showToast('Consultation request recorded');
     } catch (err) {
       console.warn('Could not record consult request:', err);
-      setConsultBooked(true);
-      showToast('✓ Doctor Consultation requested (Offline Queued)');
+      showToast('Could not confirm the consultation. Check your schedule before retrying.');
     }
   };
 
@@ -234,11 +191,12 @@ export const CareScreen: React.FC<CareScreenProps> = ({
       await api.sendMessage(text, activeChatChannel);
       showToast(
         activeChatChannel === 'DOCTOR'
-          ? '✓ Sent to Dr. Priya Sharma, MD'
-          : '✓ Sent to Nurse Priya K.'
+          ? 'Sent to your doctor'
+          : '✓ Sent to Nursing team'
       );
     } catch {
-      // offline safe
+      const setter=activeChatChannel==='DOCTOR'?setDoctorMessages:setNurseMessages;
+      setter(prev=>prev.filter(m=>m.id!==optimistic.id));setNewMessage(current=>current || text);showToast('Message could not be confirmed. Check your conversation.');
     } finally {
       setIsSending(false);
     }
@@ -317,35 +275,9 @@ export const CareScreen: React.FC<CareScreenProps> = ({
                       </Text>
                     </View>
                     <Text style={{ fontFamily: Fonts.body, fontSize: 13, color: '#B45309', lineHeight: 18 }}>
-                      You requested an at-home injection for {upcomingVisit.timeSlot || 'Morning slot'}. Nurse Priya K. has received the telemetry dispatch alert.
+                      You requested an at-home injection for {upcomingVisit.timeSlot || 'Morning slot'}. Your clinical team can review this request in the portal.
                     </Text>
-                    <TouchableOpacity
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        backgroundColor: '#D97706',
-                        borderRadius: 12,
-                        paddingVertical: 10,
-                        paddingHorizontal: 14,
-                        marginTop: 4,
-                        gap: 6,
-                      }}
-                      onPress={() => handleApproveNurseRequest(upcomingVisit.id)}
-                      disabled={isApprovingNurse}
-                      activeOpacity={0.88}
-                    >
-                      {isApprovingNurse ? (
-                        <ActivityIndicator size="small" color="#FFFFFF" />
-                      ) : (
-                        <>
-                          <Icon name="check_circle" size={16} color="#FFFFFF" />
-                          <Text style={{ fontFamily: Fonts.bodyBold, fontSize: 13, color: '#FFFFFF' }}>
-                            Accept Dispatch & Lock Route
-                          </Text>
-                        </>
-                      )}
-                    </TouchableOpacity>
+                    
                   </View>
                 ) : (
                   <>
@@ -380,14 +312,14 @@ export const CareScreen: React.FC<CareScreenProps> = ({
                       />
                       <View style={styles.nurseInfo}>
                         <View style={styles.nurseNameRow}>
-                          <Text style={styles.nurseName}>{upcomingVisit.nurseName || 'Nurse Priya K.'}</Text>
+                          <Text style={styles.nurseName}>{upcomingVisit.nurseName || 'Nursing team'}</Text>
                           <Icon name="verified" size={15} color={Colors.primary} />
                         </View>
-                        <Text style={styles.nurseRole}>{upcomingVisit.nurseRole || 'BLS Certified • Senior Metabolic Technician'}</Text>
+                        <Text style={styles.nurseRole}>{upcomingVisit.nurseRole || 'Home visit coordination'}</Text>
                         <View style={styles.routeVerifiedRow}>
                           <View style={styles.greenDot} />
                           <Text style={styles.routeVerifiedText}>
-                            Cold-Chain Route Verified ({upcomingVisit.coldChain?.tempC || 4.1}°C)
+                            Check recorded temperatures in shipment tracking
                           </Text>
                         </View>
                       </View>
@@ -470,43 +402,7 @@ export const CareScreen: React.FC<CareScreenProps> = ({
                         </TouchableOpacity>
 
                         {/* Nurse Done Button */}
-                        <TouchableOpacity
-                          style={{
-                            flex: 1,
-                            backgroundColor: nurseDone ? '#ECFDF5' : '#0E7C7B',
-                            borderWidth: 1,
-                            borderColor: nurseDone ? '#10B981' : '#0E7C7B',
-                            borderRadius: 12,
-                            paddingVertical: 10,
-                            paddingHorizontal: 8,
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 4,
-                          }}
-                          onPress={() => !nurseDone && handleNurseDone(upcomingVisit.id)}
-                          disabled={nurseDone || isSigningNurse}
-                          activeOpacity={0.88}
-                        >
-                          {isSigningNurse ? (
-                            <ActivityIndicator size="small" color="#FFFFFF" />
-                          ) : (
-                            <>
-                              <Icon
-                                name={nurseDone ? 'check_circle' : 'vaccines'}
-                                size={16}
-                                color={nurseDone ? '#059669' : '#FFFFFF'}
-                              />
-                              <Text style={{
-                                fontFamily: Fonts.bodyBold,
-                                fontSize: 12,
-                                color: nurseDone ? '#065F46' : '#FFFFFF',
-                                textAlign: 'center',
-                              }}>
-                                {nurseDone ? '✓ Nurse: Done' : 'Nurse Sign-Off'}
-                              </Text>
-                            </>
-                          )}
-                        </TouchableOpacity>
+                        
                       </View>
 
                       {bothDone && (
@@ -537,22 +433,7 @@ export const CareScreen: React.FC<CareScreenProps> = ({
                     <Text style={styles.subLinkText}>Reschedule Window</Text>
                   </TouchableOpacity>
                   <Text style={styles.subLinkDot}>•</Text>
-                  <TouchableOpacity
-                    onPress={() => handleAdministerInjection(upcomingVisit.id)}
-                    style={styles.subLinkItem}
-                    disabled={isAdministering}
-                  >
-                    {isAdministering ? (
-                      <ActivityIndicator size="small" color={Colors.primary} />
-                    ) : (
-                      <>
-                        <Icon name="verified" size={13} color={Colors.primary} />
-                        <Text style={[styles.subLinkText, { color: Colors.primary, fontWeight: '700' }]}>
-                          Record Completed Dose
-                        </Text>
-                      </>
-                    )}
-                  </TouchableOpacity>
+                  
                 </View>
               </View>
             );
@@ -832,7 +713,7 @@ export const CareScreen: React.FC<CareScreenProps> = ({
                     activeChatChannel === 'NURSE' && styles.channelTabTitleActive,
                   ]}
                 >
-                  Nurse Priya K.
+                  Nursing team
                 </Text>
                 <Text style={styles.channelTabSubtitle}>Visiting Metabolic Tech</Text>
               </View>
@@ -878,10 +759,10 @@ export const CareScreen: React.FC<CareScreenProps> = ({
               <>
                 <TouchableOpacity
                   style={styles.quickPromptChip}
-                  onPress={() => setNewMessage('Hello Nurse Ananya, can you confirm the 4.1°C digital sensor reading on carrier BOX-4029-BLR?')}
+                  onPress={() => setNewMessage('Could you check the latest shipment temperature?')}
                   activeOpacity={0.7}
                 >
-                  <Text style={styles.quickPromptText}>Check Cold-Chain 4.1°C</Text>
+                  <Text style={styles.quickPromptText}>Check shipment temperature</Text>
                 </TouchableOpacity>
                 <TouchableOpacity
                   style={styles.quickPromptChip}
@@ -908,7 +789,7 @@ export const CareScreen: React.FC<CareScreenProps> = ({
                 <Text style={{ color: '#6A7D94', fontSize: 13, textAlign: 'center', lineHeight: 20 }}>
                   {activeChatChannel === 'DOCTOR'
                     ? 'Direct clinical channel with Dr. Priya Sharma, MD.\nAsk about prescriptions, dose adjustments, or symptoms.'
-                    : 'Direct logistics channel with Nurse Priya K..\nAsk about arrival timing, cold-chain temperature, or site rotation.'}
+                    : 'Direct logistics channel with Nursing team.\nAsk about arrival timing, cold-chain temperature, or site rotation.'}
                 </Text>
               </View>
             ) : (
@@ -942,7 +823,7 @@ export const CareScreen: React.FC<CareScreenProps> = ({
                             ? 'You'
                             : activeChatChannel === 'DOCTOR'
                             ? 'Dr. Priya Sharma, MD'
-                            : 'Nurse Priya K.'}
+                            : 'Nursing team'}
                         </Text>
                       </View>
                       <Text style={styles.bubbleTime}>{m.createdAt}</Text>
@@ -968,7 +849,7 @@ export const CareScreen: React.FC<CareScreenProps> = ({
               placeholder={
                 activeChatChannel === 'DOCTOR'
                   ? 'Message Dr. Priya Sharma, MD…'
-                  : 'Message Nurse Priya K.…'
+                  : 'Message Nursing team…'
               }
               placeholderTextColor={Colors.outline}
               value={newMessage}
@@ -993,34 +874,6 @@ export const CareScreen: React.FC<CareScreenProps> = ({
         onRequestClose={() => setShowColdChainTracker(false)}
       >
         <ColdChainLiveTracker
-          visitId={todayData?.upcomingVisit?.id}
-          scheduledDate={
-            todayData?.upcomingVisit
-              ? new Date(todayData.upcomingVisit.startedAt).toLocaleDateString('en-US', {
-                  weekday: 'short',
-                  month: 'short',
-                  day: 'numeric',
-                })
-              : 'Saturday, Oct 26'
-          }
-          timeSlot={todayData?.upcomingVisit?.timeSlot || 'Morning (08:00 - 11:00 AM)'}
-          nurseName={todayData?.upcomingVisit?.nurseName || 'Nurse Priya K.'}
-          nurseRole={todayData?.upcomingVisit?.nurseRole || 'BLS Certified • Senior Metabolic Technician'}
-          nurseAvatar={todayData?.upcomingVisit?.nurseAvatar}
-          carrierId={todayData?.upcomingVisit?.coldChain?.carrierId || 'BOX-4029-BLR'}
-          currentTemp={todayData?.upcomingVisit?.coldChain?.tempC || 4.1}
-          targetSite={todayData?.upcomingVisit?.targetSite || 'THIGH_RIGHT'}
-          patientConfirmedDone={Boolean(todayData?.upcomingVisit?.patientConfirmedDone)}
-          nurseConfirmedDone={Boolean(todayData?.upcomingVisit?.nurseConfirmedDone)}
-          onPatientDone={async (id) => {
-            await handlePatientDone(id);
-          }}
-          onNurseDone={async (id) => {
-            await handleNurseDone(id);
-          }}
-          onAdministered={async (id) => {
-            await handleAdministerInjection(id);
-          }}
           onClose={() => setShowColdChainTracker(false)}
         />
       </Modal>

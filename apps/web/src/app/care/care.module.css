@@ -1,0 +1,105 @@
+.step {
+  animation: enter 360ms cubic-bezier(.2, .72, .28, 1) both;
+}
+
+.option {
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.option:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 7px 20px #0003;
+}
+
+.option:active {
+  transform: translateY(0);
+}
+
+.check {
+  animation: select 200ms ease-out both;
+}
+
+.field {
+  transition: background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease;
+}
+
+.progress {
+  transition: background-color 240ms ease, border-color 240ms ease, color 240ms ease;
+}
+
+@keyframes enter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes select {
+  from { opacity: 0; transform: scale(.65); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step, .check { animation: none; }
+  .option, .field, .progress { transition: none; }
+  .option:hover { transform: none; }
+}
+
+.dashboard {
+  color-scheme: dark;
+  filter: grayscale(1);
+  accent-color: white;
+}
+
+.dashboard :focus-visible {
+  outline: 2px solid white;
+  outline-offset: 3px;
+}
+
+.dashboardPage {
+  width: 100%;
+  max-width: none;
+  min-height: 100dvh;
+  box-sizing: border-box;
+  padding: clamp(12px, 1.5vw, 28px);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.dashboardPage > section:not([hidden]) {
+  flex: 1;
+}
+
+.enrollment { align-items: start; }
+.scene {
+  position: relative;
+  grid-row: 1;
+  height: clamp(9rem, 24vw, 14rem);
+  display: flex;
+  align-items: flex-end;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: 1rem;
+  padding: 1.4rem;
+  background: #12281b;
+  box-shadow: inset 0 1px #ffffff20, 0 8px 24px #0003;
+}
+.sceneImage { object-fit: cover; object-position: center 40%; }
+.count { display:block;text-align:right;color:#a8bcad;font-size:.72rem;font-variant-numeric:tabular-nums; }
+.enrollment .field:focus-visible { caret-color:#c5f4ac; box-shadow:0 0 0 3px #84b99a40,inset 0 1px 4px #0003; }
+.enrollment label:focus-within .count { color:#d3f7bc; }
+@media(min-width:1024px) {
+  .scene { position:sticky;top:1rem;grid-column:2;height:clamp(22rem,calc(100dvh - 3rem),48rem);padding:2rem; }
+  .enrollment > div {grid-column:1;grid-row:1;}
+  .enrollment form,.enrollment section { min-height:clamp(28rem,calc(100dvh - 10rem),42rem); }
+}
+@media(prefers-reduced-motion:no-preference) {
+  .sceneImage { animation:sceneEnter .65s ease-out both; }
+  .enrollment .field,.enrollment button {transition:box-shadow .2s, border-color .2s, background-color .2s, transform .2s;}
+}
+@media(hover:hover) and (prefers-reduced-motion:no-preference) {
+  .enrollment .option:hover,.enrollment button:not(:disabled):hover { transform:perspective(650px) translateY(-3px) rotateX(4deg) rotateY(-2deg);box-shadow:0 8px 20px #0004,inset 0 1px #ffffff25; }
+  .enrollment .option:active,.enrollment button:not(:disabled):active { transform:translateY(0); }
+}
+@keyframes sceneEnter { from{opacity:.3;transform:scale(1.045)} to{opacity:1;transform:scale(1)} }
+
+:global(body):has(.enrollment) { overflow-x: clip; }

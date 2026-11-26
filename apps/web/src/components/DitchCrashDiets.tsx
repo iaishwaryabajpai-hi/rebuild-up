@@ -169,7 +169,7 @@ export function DitchCrashDiets() {
             </div>
 
             <div style={{ marginTop: '36px' }}>
-              <Link href="/checkout" className="btn-pill-cream">
+              <Link href="/care" className="btn-pill-cream">
                 Start Your Clinical Program →
               </Link>
             </div>

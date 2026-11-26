@@ -2,10 +2,15 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
 import { useClinicianAuth } from '../context/ClinicianAuthContext';
+import { NursingWorklist } from './NursingTasks';
+import { PharmacyDesk } from './PharmacyDesk';
 import { ClinicianLogin } from './ClinicianLogin';
 
 export const ClinicianShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const router = useRouter();
+  const pathname = usePathname();
   const { user, isAuthenticated, isLoading, logout, activeView, setActiveView } = useClinicianAuth();
 
   // Not authenticated: render Clinician Login Page immediately
@@ -13,12 +18,24 @@ export const ClinicianShell: React.FC<{ children: React.ReactNode }> = ({ childr
     return <ClinicianLogin />;
   }
 
+  if (user.role==='NURSE') return <NursingWorklist/>;
+  if (user.role==='PHARMACIST') return <PharmacyDesk/>;
+
+  if (pathname === "/workspace" || pathname.startsWith("/workspace/")) return <>{children}</>;
+
   // Authenticated: role-specific clinical portal
   const isDoctor = user.role === 'CLINICIAN' || user.role === 'MEDICAL_ADMIN';
   const staffName = user.profile?.firstName
-    ? `${isDoctor ? 'Dr. ' : ''}${user.profile.firstName} ${user.profile.lastName || ''}`.trim() + (isDoctor ? ', MD' : '')
+    ? `${user.role === 'CLINICIAN' ? 'Dr. ' : ''}${user.profile.firstName} ${user.profile.lastName || ''}`.trim()
     : user.email;
-  const staffRole = isDoctor ? 'Attending Physician' : 'Clinical Coach';
+  const staffRole = user.role.replaceAll('_', ' ').toLowerCase();
+
+  if (user.role === 'CLINICIAN') return <div className="doctor-workspace">
+    <header className="practice-bar"><Link href="/">Rebuild Up <strong>Practitioner</strong></Link>
+      <nav aria-label="Doctor workspace"><Link href="/workspace">Workspace</Link><Link href="/workspace/patients">Patient roster</Link><Link href="/">Consultation queue</Link><Link href="/orders">Orders</Link><Link href="/profile">My profile</Link></nav>
+      <span>{staffName}</span><button type="button" onClick={logout}>Sign out</button>
+    </header>{children}
+  </div>;
 
   return (
     <div
@@ -103,7 +120,7 @@ export const ClinicianShell: React.FC<{ children: React.ReactNode }> = ({ childr
             <>
               <button
                 type="button"
-                onClick={() => setActiveView('roster')}
+                onClick={() => { setActiveView('roster'); router.push('/'); }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -124,7 +141,7 @@ export const ClinicianShell: React.FC<{ children: React.ReactNode }> = ({ childr
               </button>
 
               <Link
-                href="/visits/f793a5ed-5e43-4aec-b6e7-9bf91fb826b9"
+                href="/care-requests"
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -137,12 +154,12 @@ export const ClinicianShell: React.FC<{ children: React.ReactNode }> = ({ childr
                   borderLeft: '3px solid transparent',
                 }}
               >
-                Doctor Visit Mode
+                Consultation queue
               </Link>
 
               <button
                 type="button"
-                onClick={() => setActiveView('alerts')}
+                onClick={() => { setActiveView('alerts'); router.push('/'); }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -160,23 +177,12 @@ export const ClinicianShell: React.FC<{ children: React.ReactNode }> = ({ childr
                 }}
               >
                 <span>Alerts</span>
-                <span
-                  style={{
-                    backgroundColor: 'rgba(179, 35, 28, 0.1)',
-                    color: '#B3231C',
-                    fontSize: '11px',
-                    fontWeight: 700,
-                    padding: '2px 6px',
-                    borderRadius: '10px',
-                  }}
-                >
-                  2
-                </span>
+                
               </button>
 
               <button
                 type="button"
-                onClick={() => setActiveView('reports')}
+                onClick={() => { setActiveView('reports'); router.push('/'); }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -198,7 +204,7 @@ export const ClinicianShell: React.FC<{ children: React.ReactNode }> = ({ childr
 
               <button
                 type="button"
-                onClick={() => setActiveView('messages')}
+                onClick={() => { setActiveView('messages'); router.push('/'); }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -220,7 +226,7 @@ export const ClinicianShell: React.FC<{ children: React.ReactNode }> = ({ childr
 
               <button
                 type="button"
-                onClick={() => setActiveView('templates')}
+                onClick={() => { setActiveView('templates'); router.push('/'); }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -245,7 +251,7 @@ export const ClinicianShell: React.FC<{ children: React.ReactNode }> = ({ childr
               {/* Coach Sidebar — deliberately smaller, NO Templates, NO alerts, NO clinical rules */}
               <button
                 type="button"
-                onClick={() => setActiveView('roster')}
+                onClick={() => { setActiveView('roster'); router.push('/'); }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -267,7 +273,7 @@ export const ClinicianShell: React.FC<{ children: React.ReactNode }> = ({ childr
 
               <button
                 type="button"
-                onClick={() => setActiveView('messages')}
+                onClick={() => { setActiveView('messages'); router.push('/'); }}
                 style={{
                   display: 'flex',
                   alignItems: 'center',
@@ -324,6 +330,8 @@ export const ClinicianShell: React.FC<{ children: React.ReactNode }> = ({ childr
             </button>
           </div>
         </div>
+        {isDoctor && <Link href="/care-requests" style={{ display: 'block', padding: '12px 18px' }}>Care requests</Link>}
+        {isDoctor && <Link href="/orders" style={{ display: 'block', padding: '12px 18px' }}>Program orders</Link>}
       </aside>
 
       {/* Main Content Area */}
@@ -384,7 +392,7 @@ export const ClinicianShell: React.FC<{ children: React.ReactNode }> = ({ childr
 
             {isDoctor && (
               <Link
-                href="/visits/f793a5ed-5e43-4aec-b6e7-9bf91fb826b9"
+                href="/care-requests"
                 style={{
                   backgroundColor: '#27521E',
                   color: '#FFFFFF',
@@ -398,7 +406,7 @@ export const ClinicianShell: React.FC<{ children: React.ReactNode }> = ({ childr
                   gap: '6px',
                 }}
               >
-                <span>Start visit</span>
+                <span>Open care requests</span>
               </Link>
             )}
           </div>

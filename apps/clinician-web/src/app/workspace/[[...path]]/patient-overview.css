@@ -1,0 +1,53 @@
+.wp .po-page { background: #faf8f4; }
+.po-page .wp-content { padding-inline: clamp(16px, 3vw, 42px); }
+.po-grid { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(246px, 1fr); gap: clamp(16px, 2.5vw, 35px); align-items: start; }
+.po-main { min-width: 0; }
+.po-card { border: 1px solid #e9e3db; border-radius: 14px; background: #fff; padding: clamp(12px, 1.45vw, 20px); }
+.po-vitals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.po-vital { min-height: 192px; display: flex; flex-direction: column; }
+.po-amber { --po-tone: #a46424; --po-wash: #f7e8d1; }
+.po-rose { --po-tone: #964a5f; --po-wash: #f8e9ed; }
+.po-teal { --po-tone: #316c6b; --po-wash: #e0f2ef; }
+.po-vital-label { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.po-vital-label > span { display: grid; place-items: center; width: 38px; height: 38px; color: var(--po-tone); background: var(--po-wash); border-radius: 10px; }
+.po-grid h2 { margin: 0; line-height: 1.25; }
+.po-vital h2 { font-size: 14px; }
+.po-value { font-size: clamp(23px, 2vw, 32px); font-weight: 720; margin-top: 12px; }
+.po-value small,.po-vital p,.po-trend-empty { font-size: 11px; color: #5e5d63; }
+.po-vital p { margin: 2px 0 10px; overflow-wrap: anywhere; }
+.po-trend { height: 38px; display: flex; align-items: flex-end; gap: 4px; margin-top: auto; border-bottom: 1px solid var(--po-wash); }
+.po-trend i { flex: 1; background: var(--po-tone); border-radius: 3px 3px 0 0; opacity: .62; }
+.po-trend-empty { margin-top: auto; border-top: 1px solid var(--po-wash); padding-top: 7px; }
+.po-activity,.po-appointment { margin: 16px 0; }
+.po-activity header,.po-appointment { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.po-activity h2 { display: flex; align-items: center; gap: 8px; }
+.po-activity header > span,.po-appointment p,.po-empty { color: #625d61; font-size: 13px; }
+.po-empty { padding: 22px 0; margin: 0; }
+.po-steps { margin: 15px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.po-steps li { display: grid; text-align: center; gap: 4px; font-size: 11px; }
+.po-steps li > span { height: 88px; display: flex; align-items: flex-end; justify-content: center; border-bottom: 1px solid #e9e3db; }
+.po-steps i { width: min(15px, 64%); border-radius: 4px 4px 0 0; background: #518882; }
+.po-appointment a { color: #316c6b; font-weight: 700; }
+.po-measurements { color: #f9f8f8; background: #292831; padding: clamp(17px, 2.2vw, 30px); border-radius: 22px; }
+.po-measurements h2 { font-size: 19px; }
+.po-inputs { margin: 15px 0 10px; display: grid; gap: 7px; }
+.po-inputs > div { display: flex; align-items: center; gap: 7px; padding: 9px; border-radius: 8px; background: #f6e6d0; color: #312925; font-size: 13px; }
+.po-inputs > div + div { background: #def2ef; }
+.po-inputs strong { margin-left: auto; }
+.po-bmi { display: grid; gap: 3px; padding: 13px; border-radius: 9px; background: #403e49; }
+.po-bmi strong { font-size: 27px; }
+.po-bmi small,.po-body p { color: #d0cbd6; font-size: 12px; }
+.po-body { margin-top: 20px; padding-top: 18px; border-top: 1px solid #555360; }
+.po-body-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.12fr); gap: 10px; align-items: center; }
+.po-body dl { display: grid; gap: 6px; margin: 12px 0; }
+.po-body dl > div { border-radius: 8px; padding: 8px 10px; background: #f9f7f6; color: #2d2930; }
+.po-body dt,.po-body dl small { font-size: 11px; }
+.po-body dd { margin: 0; font-weight: 700; }
+@media (max-width: 1050px) { .po-grid { grid-template-columns: minmax(0, 1.4fr) minmax(210px, 1fr); } }
+@media (max-width: 865px) { .po-grid { grid-template-columns: 1fr; } }
+@media (max-width: 460px) { .po-vitals { grid-template-columns: 1fr; } .po-vital { min-height: 140px; } }
+
+.po-guide { margin: 12px 0; min-width: 0; }
+.po-guide-art { aspect-ratio: 354 / 1122; overflow: hidden; border-radius: 8px; background: #2d2d2d; }
+.po-guide-art img { display: block; width: 100%; height: auto; }
+.po-guide figcaption { margin-top: 5px; font-size: 11px; text-align: center; color: #d0cbd6; }

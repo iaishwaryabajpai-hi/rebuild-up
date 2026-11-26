@@ -35,7 +35,7 @@ RUN pnpm --filter @rebuild-up/api... run build
 # ── Stage 2: Production ──────────────────────────────────────────
 FROM node:20-alpine AS production
 
-RUN apk add --no-cache openssl libc6-compat
+RUN apk add --no-cache openssl libc6-compat poppler-utils tesseract-ocr tesseract-ocr-data-eng
 
 # Security: non-root user
 RUN addgroup --system --gid 1001 nodejs && \

@@ -8,7 +8,7 @@ import {
   TextInput,
   Image,
   ActivityIndicator,
-  Modal,
+  Linking,
   Platform,
 } from 'react-native';
 import { Colors } from '../theme/colors';
@@ -39,13 +39,14 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   const [inputText, setInputText] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
-  const [todayData, setTodayData] = useState<TodayViewData | null>(null);
-
-  // Telehealth Video Consultation Modal State
-  const [isVideoConsultOpen, setIsVideoConsultOpen] = useState(false);
-  const [videoTimer, setVideoTimer] = useState(148); // 02:28
-  const [isDoctorPrescribing, setIsDoctorPrescribing] = useState(false);
-  const [prescribeSuccess, setPrescribeSuccess] = useState(false);
+  const [doctorName,setDoctorName]=useState('Your doctor');
+  const [joining,setJoining]=useState(false);
+  async function joinConsultation(){
+    if(joining)return;setJoining(true);
+    try{await Linking.openURL(await api.consultationJoinUrl())}
+    catch(e){showToast((e as Error).message || 'Could not open the consultation.')}
+    finally{setJoining(false)}
+  }
 
   const scrollViewRef = useRef<ScrollView>(null);
 
@@ -74,32 +75,19 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     }
   }, []);
 
-  const fetchTodayData = useCallback(async () => {
-    try {
-      const res = await api.getTodayView();
-      if (res) setTodayData(res);
-    } catch {}
-  }, []);
-
-  useEffect(() => {
-    fetchMessages('DOCTOR');
-    fetchMessages('NURSE');
-    fetchTodayData();
-    const interval = setInterval(() => {
-      fetchMessages(activeChannel);
-      fetchTodayData();
-    }, 4000);
-    return () => clearInterval(interval);
-  }, [activeChannel, fetchMessages, fetchTodayData]);
-
-  // Video call timer
-  useEffect(() => {
-    let t: any = null;
-    if (isVideoConsultOpen) {
-      t = setInterval(() => setVideoTimer((v) => v + 1), 1000);
-    }
-    return () => clearInterval(t);
-  }, [isVideoConsultOpen]);
+  useEffect(()=>{
+    let active=true;
+    api.patientConsultation().then(({request})=>{
+      const profile=request?.clinician?.profile;
+      if(active && profile)setDoctorName('Dr. '+[profile.firstName,profile.lastName].filter(Boolean).join(' '));
+    }).catch(()=>{});
+    return ()=>{active=false};
+  },[]);
+  useEffect(()=>{
+    void fetchMessages(activeChannel);
+    const timer=setInterval(()=>void fetchMessages(activeChannel),4000);
+    return ()=>clearInterval(timer);
+  },[activeChannel,fetchMessages]);
 
   const handleSendMessage = async (textToSend?: string) => {
     const text = (textToSend || inputText).trim();
@@ -128,41 +116,15 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
       await api.sendMessage(text, activeChannel);
       await fetchMessages(activeChannel);
     } catch (e: any) {
-      showToast('Message queued locally');
+      const setter=activeChannel==='DOCTOR'?setDoctorMessages:setNurseMessages;
+      setter(prev=>prev.filter(m=>m.id!==optimistic.id));
+      setInputText(current=>current || text);showToast('Message could not be confirmed. Check the conversation before retrying.');
     } finally {
       setIsSending(false);
     }
   };
 
-  const handleDoctorSignPrescription = async () => {
-    setIsDoctorPrescribing(true);
-    try {
-      await api.approveMyPlan({ drug: 'Semaglutide', dose: '0.25 mg' });
-      setPrescribeSuccess(true);
-      showToast('✓ Dr. Priya Sharma officially authorized & activated your care plan!');
-      await fetchTodayData();
-      await fetchMessages('DOCTOR');
-      setTimeout(() => {
-        setIsVideoConsultOpen(false);
-        setPrescribeSuccess(false);
-      }, 2000);
-    } catch (e: any) {
-      showToast('Approval recorded');
-      setIsVideoConsultOpen(false);
-    } finally {
-      setIsDoctorPrescribing(false);
-    }
-  };
-
   const currentMessages = activeChannel === 'DOCTOR' ? doctorMessages : nurseMessages;
-  const isDoctorOnline = true;
-  const isNurseOnline = true;
-
-  const formatTimer = (secs: number) => {
-    const m = Math.floor(secs / 60);
-    const s = secs % 60;
-    return `${m < 10 ? '0' + m : m}:${s < 10 ? '0' + s : s}`;
-  };
 
   return (
     <View style={styles.container}>
@@ -195,11 +157,11 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                 ]}
                 numberOfLines={1}
               >
-                Dr. Priya Sharma, MD
+                {doctorName}
               </Text>
               <Text style={styles.segmentSub}>Physician Desk</Text>
             </View>
-            <View style={styles.onlineDot} />
+
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -222,36 +184,31 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                 ]}
                 numberOfLines={1}
               >
-                Nurse Priya K., RN
+                Care team
               </Text>
               <Text style={styles.segmentSub}>Visiting Nurse</Text>
             </View>
-            <View style={styles.onlineDot} />
+
           </TouchableOpacity>
         </View>
 
         {/* Clinician Bio & Quick Action Card */}
         {activeChannel === 'DOCTOR' ? (
           <View style={styles.clinicianBanner}>
-            <Image
-              source={{
-                uri: 'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?w=300&auto=format&fit=crop',
-              }}
-              style={styles.clinicianAvatar}
-            />
+
             <View style={{ flex: 1, gap: 2 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={styles.clinicianName}>Dr. Priya Sharma, MD</Text>
+                <Text style={styles.clinicianName}>{doctorName}</Text>
                 <Icon name="verified" size={15} color={Colors.primary} />
               </View>
               <Text style={styles.clinicianMeta}>
-                AIIMS Endocrinology • NMC #64128 • 1.8 km away
+                Doctor consultation and follow-up
               </Text>
-              <Text style={styles.clinicianStatus}>● Active now • Avg response &lt; 10 mins</Text>
+              <Text style={styles.clinicianStatus}>Messages go to your clinical team</Text>
             </View>
             <TouchableOpacity
               style={styles.actionPillBtn}
-              onPress={() => setIsVideoConsultOpen(true)}
+              disabled={joining} onPress={joinConsultation}
               activeOpacity={0.85}
             >
               <Icon name="videocam" size={16} color="#FFFFFF" />
@@ -260,21 +217,16 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           </View>
         ) : (
           <View style={styles.clinicianBanner}>
-            <Image
-              source={{
-                uri: 'https://images.unsplash.com/photo-1594824813567-7427a1516f1a?w=300&auto=format&fit=crop',
-              }}
-              style={styles.clinicianAvatar}
-            />
+
             <View style={{ flex: 1, gap: 2 }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                <Text style={styles.clinicianName}>Nurse Priya K., RN</Text>
+                <Text style={styles.clinicianName}>Care team</Text>
                 <Icon name="verified" size={15} color="#059669" />
               </View>
               <Text style={styles.clinicianMeta}>
-                BLS Certified Senior Technician • Cold-Chain Route Verified
+                Home visit coordination
               </Text>
-              <Text style={styles.clinicianStatus}>● Dispatch Active • Indiranagar Hub</Text>
+              <Text style={styles.clinicianStatus}>Message the team about your scheduled visit</Text>
             </View>
             <TouchableOpacity
               style={[styles.actionPillBtn, { backgroundColor: '#059669' }]}
@@ -316,7 +268,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.quickPromptChip}
-                onPress={() => setIsVideoConsultOpen(true)}
+                disabled={joining} onPress={joinConsultation}
                 activeOpacity={0.8}
               >
                 <Text style={styles.quickPromptText}>📹 Join Video Consult</Text>
@@ -326,7 +278,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             <>
               <TouchableOpacity
                 style={styles.quickPromptChip}
-                onPress={() => handleSendMessage('Hello Nurse Priya, could we confirm the Friday 09:30 AM home injection visit?')}
+                onPress={() => handleSendMessage('Could you confirm my next home visit time?')}
                 activeOpacity={0.8}
               >
                 <Text style={styles.quickPromptText}>📅 Confirm injection visit</Text>
@@ -340,7 +292,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
               </TouchableOpacity>
               <TouchableOpacity
                 style={styles.quickPromptChip}
-                onPress={() => handleSendMessage('Nurse Priya, where is the recommended subcutaneous injection site for this dose?')}
+                onPress={() => handleSendMessage('Care team, where is the recommended subcutaneous injection site for this dose?')}
                 activeOpacity={0.8}
               >
                 <Text style={styles.quickPromptText}>🔄 Injection site rotation</Text>
@@ -386,8 +338,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           </Text>
           <Text style={styles.welcomeHeroDesc}>
             {activeChannel === 'DOCTOR'
-              ? 'Direct asynchronous communication with Dr. Priya Sharma, MD for dosage adjustments, lab reviews, and metabolic guidance.'
-              : 'Direct communication with Nurse Priya K., RN for doorstep visit scheduling, cold-chain route updates, and administration sign-off.'}
+              ? 'Direct asynchronous communication with your doctor for dosage adjustments, lab reviews, and metabolic guidance.'
+              : 'Direct communication with Care team for doorstep visit scheduling, cold-chain route updates, and administration sign-off.'}
           </Text>
         </View>
 
@@ -412,7 +364,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                 {!isPatient && (
                   <View style={styles.senderHeaderRow}>
                     <Text style={styles.senderRoleText}>
-                      {activeChannel === 'DOCTOR' ? 'Dr. Priya Sharma, MD' : 'Nurse Priya K., RN'}
+                      {activeChannel === 'DOCTOR' ? doctorName : 'Care team'}
                     </Text>
                     <View style={styles.verifiedTag}>
                       <Text style={styles.verifiedTagText}>CLINICAL STAFF</Text>
@@ -473,8 +425,8 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           onChangeText={setInputText}
           placeholder={
             activeChannel === 'DOCTOR'
-              ? 'Message Dr. Priya Sharma, MD…'
-              : 'Message Nurse Priya K., RN…'
+              ? 'Message your doctor…'
+              : 'Message Care team…'
           }
           placeholderTextColor="#94A3B8"
           multiline
@@ -495,93 +447,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
         </TouchableOpacity>
       </View>
 
-      {/* ── TELEHEALTH VIDEO CONSULTATION SUITE MODAL ── */}
-      <Modal visible={isVideoConsultOpen} animationType="slide" presentationStyle="fullScreen">
-        <View style={styles.telehealthContainer}>
-          {/* Top Call Bar */}
-          <View style={styles.telehealthHeader}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-              <View style={styles.liveCallDot} />
-              <View>
-                <Text style={styles.telehealthDoctorTitle}>Dr. Priya Sharma, MD (AIIMS)</Text>
-                <Text style={styles.telehealthDuration}>Live Consultation · {formatTimer(videoTimer)}</Text>
-              </View>
-            </View>
-            <TouchableOpacity
-              style={styles.endCallBtn}
-              onPress={() => setIsVideoConsultOpen(false)}
-              activeOpacity={0.85}
-            >
-              <Icon name="close" size={18} color="#FFFFFF" />
-            </TouchableOpacity>
-          </View>
 
-          {/* Main Doctor Video Frame */}
-          <View style={styles.videoStreamBox}>
-            <Image
-              source={{
-                uri: 'https://images.unsplash.com/photo-1559839734-2b71ea197ec2?w=800&auto=format&fit=crop',
-              }}
-              style={styles.doctorVideoImage}
-            />
-            <View style={styles.videoOverlayGradient}>
-              <View style={styles.doctorBadgeOverlay}>
-                <Icon name="verified" size={14} color="#FFFFFF" />
-                <Text style={styles.doctorBadgeText}>NMC Reg: #64128 · Endocrinology Lead</Text>
-              </View>
-              {/* Mini Self View in Corner */}
-              <View style={styles.selfVideoView}>
-                <Image
-                  source={{
-                    uri: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=300&auto=format&fit=crop',
-                  }}
-                  style={styles.selfVideoImage}
-                />
-                <Text style={styles.selfVideoLabel}>You (Audio/Video Active)</Text>
-              </View>
-            </View>
-          </View>
-
-          {/* Clinical Telehealth Drawer */}
-          <View style={styles.telehealthDrawer}>
-            <View style={styles.consultNotesHeader}>
-              <Icon name="clinical_notes" size={18} color={Colors.primary} />
-              <Text style={styles.consultNotesTitle}>Clinical Intake & Prescription Review</Text>
-            </View>
-
-            <View style={styles.clinicalNotesCard}>
-              <Text style={styles.clinicalNotesText}>
-                <Text style={{ fontWeight: '700' }}>Baseline Vitals:</Text> Fasting Glucose: 104 mg/dL • BMI: 29.8 • BP: 122/78 mmHg.
-                {'\n'}<Text style={{ fontWeight: '700' }}>Triage Finding:</Text> Cleared for Semaglutide 0.25mg initial subcutaneous titration with sarcopenia muscle defense protocol.
-              </Text>
-            </View>
-
-            {/* Doctor Sign-Off Action */}
-            <TouchableOpacity
-              style={[styles.prescribeBtn, prescribeSuccess && { backgroundColor: '#059669' }]}
-              onPress={handleDoctorSignPrescription}
-              disabled={isDoctorPrescribing || prescribeSuccess}
-              activeOpacity={0.88}
-            >
-              {isDoctorPrescribing ? (
-                <ActivityIndicator size="small" color="#FFFFFF" />
-              ) : prescribeSuccess ? (
-                <>
-                  <Icon name="check_circle" size={20} color="#FFFFFF" />
-                  <Text style={styles.prescribeBtnText}>✓ Care Plan Authorized & Active!</Text>
-                </>
-              ) : (
-                <>
-                  <Icon name="prescriptions" size={20} color="#FFFFFF" />
-                  <Text style={styles.prescribeBtnText}>
-                    Authorize & Sign Prescription (Dr. Sharma)
-                  </Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-      </Modal>
     </View>
   );
 };

@@ -1,6 +1,8 @@
 'use client';
 
 export interface RazorpayCheckoutParams {
+  requireServerOrder?: boolean;
+  getServerOrder?: () => Promise<{ id: string; keyId: string; isLive: boolean }>;
   amount: number;
   planName: string;
   customerName?: string;
@@ -89,7 +91,7 @@ export async function launchRazorpayCheckout(params: RazorpayCheckoutParams): Pr
   // because Razorpay's servers will reject invalid placeholder keys with an error:
   // "We appreciate your patience. While we fix this, continue browsing on localhost".
   // Instead, return false so the UI smoothly uses the integrated healthcare gateway modal.
-  if (!activeKey || activeKey.includes('1DP5mmOlF5G5ag') || (!activeKey.startsWith('rzp_test_') && !activeKey.startsWith('rzp_live_'))) {
+  if (!params.requireServerOrder && (!activeKey || activeKey.includes('1DP5mmOlF5G5ag') || (!activeKey.startsWith('rzp_test_') && !activeKey.startsWith('rzp_live_')))) {
     console.info('No active Razorpay Merchant Key ID configured. Using integrated healthcare gateway terminal.');
     return false;
   }
@@ -102,29 +104,37 @@ export async function launchRazorpayCheckout(params: RazorpayCheckoutParams): Pr
   }
 
   // 2. Obtain Order and Key from backend API
-  let orderData: { id?: string; keyId?: string } = {};
+  let orderData: { id?: string; keyId?: string; isLive?: boolean } = {};
   try {
-    const res = await fetch('/api/payment/create-order', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        amount,
-        planName,
-        customerName,
-        customerEmail,
-        customerPhone,
-      }),
-    });
-    if (res.ok) {
-      orderData = await res.json();
+    if (params.getServerOrder) {
+      orderData = await params.getServerOrder();
+    } else {
+      const res = await fetch('/api/payment/create-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amount,
+          planName,
+          customerName,
+          customerEmail,
+          customerPhone,
+        }),
+      });
+      if (res.ok) {
+        orderData = await res.json();
+      }
     }
   } catch (err) {
     console.warn('Order API call fallback to client checkout:', err);
   }
 
+  if (params.requireServerOrder && (!orderData.isLive || !orderData.id || !orderData.keyId)) {
+    return false;
+  }
+
   // 3. Build Razorpay Standard Checkout Options
   const options: Record<string, any> = {
-    key: activeKey,
+    key: params.requireServerOrder ? orderData.keyId : activeKey,
     amount: Math.round(amount * 100),
     currency: 'INR',
     name: 'REBUILD UP® MEDICAL',
@@ -148,12 +158,20 @@ export async function launchRazorpayCheckout(params: RazorpayCheckoutParams): Pr
 
       // Verify payment with server
       try {
-        await fetch('/api/payment/verify', {
+        const verification = params.getServerOrder ? null : await fetch('/api/payment/verify', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(response),
         });
+        if (params.requireServerOrder && ((verification !== null && !verification.ok) || response.razorpay_order_id !== orderData.id ||
+            !response.razorpay_payment_id || !response.razorpay_signature)) {
+          throw new Error('Razorpay could not verify this payment.');
+        }
       } catch (err) {
+        if (params.requireServerOrder) {
+          onError?.(err);
+          return;
+        }
         console.warn('Signature verify warning:', err);
       }
 

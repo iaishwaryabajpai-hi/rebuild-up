@@ -1,3 +1,4 @@
+import { doctorPatientIds } from '../patient/doctor-patients';
 import {
   Injectable,
   NotFoundException,
@@ -21,6 +22,7 @@ export interface CreateAlertDto {
 }
 
 export interface QueryAlertsDto {
+  doctorId?: string;
   patientId?: string;
   severity?: AlertSeverity;
   status?: AlertStatus;
@@ -82,6 +84,7 @@ export class AlertService {
 
     const where: any = {};
     if (patientId) where.patientId = patientId;
+    if (query.doctorId) where.AND = [{patientId:{in:await doctorPatientIds(this.prisma,query.doctorId)}}];
     if (severity) where.severity = severity;
     if (status) where.status = status;
 
@@ -137,16 +140,27 @@ export class AlertService {
     });
   }
 
-  async acknowledgeAlert(alertId: string, clinicianId: string) {
+  async snooze(id:string,actorId:string,role:string,hours:number) {
+    if (![0,1,4].includes(hours)) throw new BadRequestException('Choose a supported snooze duration.');
+    const patients=role==='CLINICIAN' ? await doctorPatientIds(this.prisma,actorId) : undefined;
+    return this.prisma.$transaction(async tx=>{
+      const changed=await tx.alert.updateMany({where:{id,patientId:{in:patients},status:'OPEN',severity:{not:'URGENT'}},data:{snoozedUntil:hours ? new Date(Date.now()+hours*3600000) : null}});
+      if(!changed.count) throw new BadRequestException('This alert cannot be snoozed.');
+      await tx.auditEvent.create({data:{actorId,actorRole:role,action:hours?'ALERT_SNOOZED':'ALERT_RESUMED',resourceType:'ALERT',resourceId:id,source:'CLINICIAN',requestId:id,reason:String(hours)+' hours'}});
+      return {updated:true};
+    });
+  }
+
+  async acknowledgeAlert(alertId: string, clinicianId: string, role?: string) {
     const alert = await this.prisma.alert.findUnique({
       where: { id: alertId },
     });
-    if (!alert) {
+    if (!alert || (role === 'CLINICIAN' && !(await doctorPatientIds(this.prisma, clinicianId)).includes(alert.patientId))) {
       throw new NotFoundException('Alert not found');
     }
 
     const updated = await this.prisma.alert.update({
-      where: { id: alertId },
+      where: { id: alertId, status: AlertStatus.OPEN },
       data: {
         status: AlertStatus.ACKNOWLEDGED,
         acknowledgedBy: clinicianId,
@@ -166,16 +180,16 @@ export class AlertService {
     return updated;
   }
 
-  async resolveAlert(alertId: string, clinicianId: string, resolutionNotes?: string) {
+  async resolveAlert(alertId: string, clinicianId: string, resolutionNotes?: string, role?: string) {
     const alert = await this.prisma.alert.findUnique({
       where: { id: alertId },
     });
-    if (!alert) {
+    if (!alert || (role === 'CLINICIAN' && !(await doctorPatientIds(this.prisma, clinicianId)).includes(alert.patientId))) {
       throw new NotFoundException('Alert not found');
     }
 
     const updated = await this.prisma.alert.update({
-      where: { id: alertId },
+      where: { id: alertId, status: AlertStatus.ACKNOWLEDGED },
       data: {
         status: AlertStatus.RESOLVED,
         resolvedAt: new Date(),

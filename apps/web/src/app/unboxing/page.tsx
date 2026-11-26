@@ -242,7 +242,7 @@ export default function UnboxingPage() {
                 </div>
 
                 <div className="text-center pt-4">
-                  <Link href="/checkout?plan=core" className="btn-pill-cream w-full justify-center">
+                  <Link href="/care?plan=core" className="btn-pill-cream w-full justify-center">
                     <span>Order Your Complete Kit</span>
                     <span>→</span>
                   </Link>

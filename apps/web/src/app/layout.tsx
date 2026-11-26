@@ -2,8 +2,7 @@ import './globals.css';
 import type { Metadata } from 'next';
 import fs from 'fs';
 import path from 'path';
-import { DarkFooter } from '../components/DarkFooter';
-import { FloatingDock } from '../components/FloatingDock';
+import { PatientShell } from '../components/PatientShell';
 
 export const metadata: Metadata = {
   title: 'REBUILD UP® — Medical-Grade Sustainable Weight Loss | Clinician-Led GLP-1 Care',
@@ -69,9 +68,7 @@ export default function RootLayout({
         )}
       </head>
       <body>
-        <main>{children}</main>
-        <DarkFooter />
-        <FloatingDock />
+        <PatientShell>{children}</PatientShell>
       </body>
     </html>
   );

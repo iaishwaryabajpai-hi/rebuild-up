@@ -5,20 +5,14 @@ const API_BASE = process.env.API_INTERNAL_URL || process.env.NEXT_PUBLIC_API_URL
 export async function POST(request: Request) {
   try {
     const body = await request.json();
-    let response;
-    try {
-      response = await fetch(`${API_BASE}/checkout/book-slot`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-    } catch (netErr) {
-      response = await fetch(`http://127.0.0.1:4000/api/v1/checkout/book-slot`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-    }
+    const response = await fetch(`${API_BASE}/checkout/book-slot`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: request.headers.get('Authorization') || '',
+      },
+      body: JSON.stringify(body),
+    });
 
     const data = await response.json();
     if (!response.ok) {

@@ -936,6 +936,11 @@ export const MoveScreen: React.FC<MoveScreenProps> = ({ onOpenOnboarding }) => {
           />
         }
       >
+        {hasActivePlan && data?.activeCarePlan?.currentVersion?.constraints?.filter(c => c.type === 'Workout plan').map(c =>
+          <View key={c.id} style={gateStyles.gateCard}>
+            <Text style={gateStyles.gateTitle}>Your prescribed workout</Text>
+            <Text style={gateStyles.gateDesc}>{c.description}</Text>
+          </View>)}
         {/* ── CLINICAL GATE: LOCKED UNTIL DOCTOR APPROVAL ── */}
         {!hasActivePlan ? (
           <View style={gateStyles.gateCardContainer}>

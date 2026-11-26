@@ -132,7 +132,7 @@ export function DarkPricing({ onSelectPlan }: DarkPricingProps) {
                   </button>
                 ) : (
                   <Link
-                    href={`/checkout?product=${p.id}`}
+                    href={`/${p.id === 'pouch' ? 'checkout' : 'care'}?plan=${p.id}`}
                     className={`btn-plan-select ${p.btnHighlight ? 'highlight' : ''}`}
                   >
                     {p.btnLabel}
@@ -141,7 +141,7 @@ export function DarkPricing({ onSelectPlan }: DarkPricingProps) {
 
                 <div style={{ display: 'flex', justifyContent: 'center', gap: '14px', marginTop: '14px' }}>
                   <Link
-                    href={`/checkout?product=${p.id}`}
+                    href={`/${p.id === 'pouch' ? 'checkout' : 'care'}?plan=${p.id}`}
                     style={{
                       fontSize: '12px',
                       color: 'rgba(250, 248, 245, 0.65)',

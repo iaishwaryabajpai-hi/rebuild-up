@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import CareRequestsPage from './care-requests/page';
 import { useClinicianAuth } from '../context/ClinicianAuthContext';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
@@ -11,13 +12,13 @@ const CARE_PLAN_ID = '';
 interface PatientSummary {
   id: string;
   name: string;
-  age: number;
+  age: number | null;
   condition: string;
   status: 'on_track' | 'attention' | 'urgent';
   statusLabel: string;
   lastVisit: string;
   nextVisit: string;
-  adherenceRate: number;
+
   hba1c: string;
   weight: string;
   bp: string;
@@ -47,6 +48,11 @@ interface ChatMessage {
 }
 
 export default function ClinicianDashboard() {
+  const {user} = useClinicianAuth();
+  return user?.role === 'CLINICIAN' ? <CareRequestsPage /> : <PracticeDashboard />;
+}
+
+function PracticeDashboard() {
   const { user, token, activeView, setActiveView, authFetch, logout } = useClinicianAuth();
   const isDoctor = user?.role === 'CLINICIAN' || user?.role === 'MEDICAL_ADMIN';
 
@@ -285,16 +291,11 @@ export default function ClinicianDashboard() {
         fetchScheduledVisits();
         fetchPatientData();
       } else {
-        const fallbackRes = await authFetch(`${API_BASE}/visits/${visitId}/complete`, { method: 'POST' });
-        if (fallbackRes.ok) {
-          showConfirmation('✓ Visit marked complete.');
-          fetchScheduledVisits();
-          fetchPatientData();
-        }
+        showConfirmation('Could not record the visit. Review the details and try again.');
       }
     } catch (err) {
       console.warn('Failed to complete visit:', err);
-      showConfirmation('✓ Visit completed.');
+      showConfirmation('Unable to confirm visit completion.');
     } finally {
       setIsCompletingVisitId(null);
     }
@@ -377,7 +378,7 @@ export default function ClinicianDashboard() {
             const name = `${firstName} ${lastName}`.trim();
             const age = p.profile?.dateOfBirth
               ? Math.floor((Date.now() - new Date(p.profile.dateOfBirth).getTime()) / (365.25 * 24 * 3600 * 1000))
-              : 38;
+              : null;
             const status: 'on_track' | 'attention' | 'urgent' =
               p.status === 'urgent' ? 'urgent' : p.status === 'attention' ? 'attention' : 'on_track';
             const statusLabel =
@@ -386,26 +387,19 @@ export default function ClinicianDashboard() {
                 : status === 'attention'
                 ? 'Review Directive'
                 : 'Active Protocol';
-            const adherenceRate =
-              status === 'urgent' ? 68 : status === 'attention' ? 82 : 94;
-            const weight = p.latestWeight
-              ? `${p.latestWeight} kg`
-              : p.profile?.heightCm
-              ? `${Math.round(p.profile.heightCm * 0.43)} kg`
-              : '74.2 kg';
+            const weight = p.latestWeight != null ? `${p.latestWeight} kg` : 'Not recorded';
             return {
               id: p.id,
               name,
               age,
-              condition: p.profile?.dietType || 'Metabolic Optimization · GLP-1 Supervised',
+              condition: p.profile?.dietType || 'Not recorded',
               status,
               statusLabel,
-              lastVisit: 'Oct 22, 2026',
-              nextVisit: 'Nov 12, 2026',
-              adherenceRate,
-              hba1c: p.profile?.dietType?.includes('Diabetes') ? '6.8%' : '5.7%',
+              lastVisit: 'Not recorded',
+              nextVisit: 'Not recorded',
+              hba1c: 'Not recorded',
               weight,
-              bp: status === 'attention' ? '138/88' : '122/78',
+              bp: 'Not recorded',
             };
           });
           setRoster(mapped);
@@ -567,7 +561,7 @@ export default function ClinicianDashboard() {
     try {
       const carePlanId = todayData?.activeCarePlan?.id;
       if (carePlanId) {
-        await authFetch(`${API_BASE}/care-plans/${carePlanId}/constraints`, {
+        const result = await authFetch(`${API_BASE}/care-plans/${carePlanId}/constraints`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -578,13 +572,14 @@ export default function ClinicianDashboard() {
             source: user?.profile?.firstName ? `Dr. ${user.profile.firstName} ${user.profile.lastName || ''}` : 'Lead Endocrinologist',
           }),
         });
+      if (!result.ok) throw new Error('Request failed');
         showConfirmation('✓ Dietary guideline saved to patient protocol and care plan.');
         fetchPatientData();
       } else {
-        showConfirmation('Dietary guideline added.');
+        showConfirmation('An active care plan is required.');
       }
     } catch (err) {
-      console.warn('Error saving guideline:', err);
+      showConfirmation('Could not save the guideline.');
     } finally {
       setIsAddingDiet(false);
       setIsDietModalOpen(false);
@@ -597,7 +592,7 @@ export default function ClinicianDashboard() {
     if (!carePlanId || !taskDescription.trim()) return;
     setIsAddingTask(true);
     try {
-      await authFetch(`${API_BASE}/care-plans/${carePlanId}/tasks`, {
+      const result = await authFetch(`${API_BASE}/care-plans/${carePlanId}/tasks`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -609,10 +604,11 @@ export default function ClinicianDashboard() {
           recurrence: taskRecurrence,
         }),
       });
+      if (!result.ok) throw new Error('Request failed');
       showConfirmation('✓ Daily directive added to patient checklist.');
       fetchPatientData();
     } catch (err) {
-      console.warn('Failed to add task:', err);
+      showConfirmation('Could not save the task.');
     } finally {
       setIsAddingTask(false);
       setIsTaskModalOpen(false);
@@ -657,7 +653,7 @@ export default function ClinicianDashboard() {
     if (!selectedPatientId) return;
     setIsScheduling(true);
     try {
-      await authFetch(`${API_BASE}/visits/schedule`, {
+      const result = await authFetch(`${API_BASE}/visits/schedule`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -668,6 +664,7 @@ export default function ClinicianDashboard() {
           notes: scheduleNotes || 'Clinical follow-up consultation',
         }),
       });
+      if (!result.ok) throw new Error('Request failed');
       showConfirmation('✓ Consultation scheduled in clinical calendar.');
       fetchPatientData();
     } catch (err) {
@@ -749,7 +746,7 @@ export default function ClinicianDashboard() {
     setChatMessages((prev) => [...prev, newMsg]);
 
     try {
-      await authFetch(`${API_BASE}/patients/${selectedPatientId}/messages`, {
+      const result = await authFetch(`${API_BASE}/patients/${selectedPatientId}/messages`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -760,28 +757,25 @@ export default function ClinicianDashboard() {
           senderRole: roleForMsg,
         }),
       });
+      if (!result.ok) throw new Error('Request failed');
       showConfirmation(`Message sent on ${activeChatChannel} channel.`);
     } catch (err) {
-      console.warn('Sent locally:', err);
+      setChatMessages(previous => previous.filter(message => message.id !== newMsg.id));
+      setNewMessageText(content);
+      showConfirmation('Message could not be sent. Try again.');
     } finally {
       setIsSendingMessage(false);
     }
   };
 
   const handleAcknowledgeAlert = async (alertId: string) => {
-    setAlerts((prev) =>
-      prev.map((a) => (a.id === alertId ? { ...a, status: 'ACKNOWLEDGED' } : a))
-    );
-    showConfirmation('Alert status updated to Acknowledged.');
-    if (token) {
-      try {
-        await fetch(`${API_BASE}/alerts/${alertId}/acknowledge`, {
-          method: 'PATCH',
-          headers: { Authorization: `Bearer ${token}` },
-        });
-      } catch (err) {
-        console.warn('Failed to sync alert acknowledgment:', err);
-      }
+    try {
+      const result = await authFetch(`${API_BASE}/alerts/${alertId}/acknowledge`, {method:'PATCH'});
+      if (!result.ok) throw new Error();
+      setAlerts(previous => previous.map(alert => alert.id === alertId ? {...alert, status:'ACKNOWLEDGED'} : alert));
+      showConfirmation('Alert acknowledged.');
+    } catch {
+      showConfirmation('Could not acknowledge the alert.');
     }
   };
 
@@ -963,7 +957,7 @@ export default function ClinicianDashboard() {
                           {patient.name}
                         </span>
                         <span style={{ fontSize: '12px', color: '#3D4B5C' }}>
-                          {patient.age}y
+                          {patient.age == null ? 'Age unknown' : patient.age + 'y'}
                         </span>
                       </div>
 
@@ -1102,7 +1096,7 @@ export default function ClinicianDashboard() {
                       border: '1px solid #C7D0D6',
                     }}
                   >
-                    MRN-849204 · {selectedPatient.age}y
+                    {selectedPatient.age == null ? 'Age unknown' : selectedPatient.age + 'y'}
                   </span>
                   <span style={{ fontSize: '12px', color: '#3D4B5C' }}>
                     {selectedPatient.condition}
@@ -2707,7 +2701,7 @@ export default function ClinicianDashboard() {
                   Copy Template
                 </button>
                 <Link
-                  href={`/visits/${PATIENT_ID}`}
+                  href={selectedPatientId ? `/visits/${selectedPatientId}` : '/care-requests'}
                   style={{
                     padding: '8px 16px',
                     borderRadius: '16px',

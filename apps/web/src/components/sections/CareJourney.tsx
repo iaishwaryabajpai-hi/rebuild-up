@@ -259,7 +259,7 @@ export function CareJourney() {
                       variant="primary"
                       size="sm"
                       arrow
-                      href="/checkout"
+                      href="/care"
                     >
                       Begin Consultation
                     </Button>

@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { BadRequestException } from '@nestjs/common';
+import { doctorPatientIds } from './doctor-patients';
 import { Injectable, Logger, NotFoundException, ConflictException, Optional } from '@nestjs/common';
 import { OnboardingStage, SymptomSeverity, SourceType, UserRole, VisitStatus, VitalType } from '@prisma/client';
 import * as bcrypt from 'bcryptjs';
@@ -376,11 +379,13 @@ export class PatientService {
 
     // ── Calculate Real Dynamic Steps & Kinetics ──
     const dailyStepTarget = Number(
+      resolvedCarePlan?.versions?.[0]?.goals?.find((g: {metric:string}) => g.metric === 'Daily steps')?.targetValue ||
       resolvedCarePlan?.versions?.[0]?.goals?.find(
         (g: any) => g.metric?.toLowerCase().includes('step')
       )?.targetValue || 8000
     );
 
+    const goalValue = (metric: string) => resolvedCarePlan?.versions?.[0]?.goals?.find((g: {metric:string}) => g.metric === metric)?.targetValue;
     const nowTime = new Date();
     const currentDayOfWeek = nowTime.getDay(); // 0 is Sun, 1 is Mon...
     const mondayOffset = (currentDayOfWeek + 6) % 7;
@@ -517,8 +522,8 @@ export class PatientService {
         carbs: totalCarbs,
         waterMl,
         waterGlasses,
-        calorieTarget: isOnboardingActive ? 1800 : null,
-        proteinTarget: isOnboardingActive ? (isFemale ? 85 : 110) : null,
+        calorieTarget: isOnboardingActive ? goalValue('Daily calories (kcal)') ?? 1800 : null,
+        proteinTarget: isOnboardingActive ? goalValue('Daily protein (g)') ?? (isFemale ? 85 : 110) : null,
         waterTargetGlasses: 8,
       },
       stepMetrics: {
@@ -559,22 +564,14 @@ export class PatientService {
           id: upcomingVisit.id,
           startedAt: upcomingVisit.startedAt,
           status: upcomingVisit.status,
-          doctorName: 'Dr. Priya Sharma, MD',
-          nurseName: dispatchMeta?.nurseName || 'Nurse Priya K.',
-          nurseRole: dispatchMeta?.nurseRole || 'BLS Certified • Senior Metabolic Technician',
-          nurseAvatar: dispatchMeta?.nurseAvatar || 'https://images.unsplash.com/photo-1594824813627-2c93d93bfbc3?w=300&auto=format&fit=crop',
-          timeSlot: dispatchMeta?.timeSlot || 'Morning (09:30 AM)',
-          targetSite: dispatchMeta?.targetSite || 'THIGH_RIGHT',
-          coldChain: dispatchMeta?.coldChain || {
-            carrierId: 'BOX-4029-BLR',
-            tempC: 4.1,
-            status: 'Cold-Chain Route Verified (2°C–8°C)',
-          },
+          doctorName:'Your clinician',nurseName:dispatchMeta?.nurseName || 'Awaiting assignment',
+          nurseRole:dispatchMeta?.nurseRole || '',nurseAvatar:dispatchMeta?.nurseAvatar || null,
+          timeSlot:dispatchMeta?.timeSlot || null,targetSite:dispatchMeta?.targetSite || null,coldChain:null,
           notes: rawNote,
           type: isNurse ? 'INJECTION_NURSE_VISIT' : 'TELEHEALTH_CONSULT',
-          dispatchStatus: isCompleted ? 'COMPLETED' : (dispatchMeta?.dispatchStatus || 'SCHEDULED'),
-          patientConfirmedDone: isCompleted ? true : Boolean(dispatchMeta?.patientConfirmedDone),
-          nurseConfirmedDone: isCompleted ? true : Boolean(dispatchMeta?.nurseConfirmedDone),
+          dispatchStatus: isCompleted ? 'COMPLETED' : (notesList.some((n:any)=>n.noteType==='DISPATCH_APPROVED')?'APPROVED':dispatchMeta?.dispatchStatus || 'SCHEDULED'),
+          patientConfirmedDone: Boolean(dispatchMeta?.patientConfirmedDone),
+          nurseConfirmedDone: Boolean(dispatchMeta?.nurseConfirmedDone),
         };
       })(),
     };
@@ -723,7 +720,11 @@ export class PatientService {
     };
   }
 
-  async listPatients(params: { search?: string; limit?: number; offset?: number }) {
+  async requireDoctorPatient(doctorId: string, patientId: string) {
+    if (!(await doctorPatientIds(this.prisma, doctorId)).includes(patientId)) throw new NotFoundException('Patient not found.');
+  }
+
+  async listPatients(params: { doctorId?: string; search?: string; limit?: number; offset?: number }) {
     const { search, limit = 50, offset = 0 } = params;
 
     const where: any = {
@@ -731,6 +732,7 @@ export class PatientService {
       isActive: true,
     };
 
+    if (params.doctorId) where.id = {in: await doctorPatientIds(this.prisma, params.doctorId)};
     if (search) {
       where.OR = [
         { email: { contains: search, mode: 'insensitive' } },
@@ -769,10 +771,9 @@ export class PatientService {
     ]);
     const weightMap = new Map(latestWeights.map((w) => [w.patientId, w.value]));
     const alertMap = new Map<string, string>();
-    for (const a of openAlerts) {
-      if (!alertMap.has(a.patientId)) {
-        alertMap.set(a.patientId, a.severity === 'URGENT' ? 'urgent' : a.severity === 'ATTENTION' ? 'attention' : 'on_track');
-      }
+    for (const alert of openAlerts) {
+      if (alert.severity === 'URGENT') alertMap.set(alert.patientId, 'urgent');
+      else if (!alertMap.has(alert.patientId) && ['ATTENTION', 'CLINICAL_REVIEW'].includes(alert.severity)) alertMap.set(alert.patientId, 'attention');
     }
     const enrichedPatients = patients.map((p) => ({
       ...p,
@@ -921,6 +922,125 @@ export class PatientService {
     return vital;
   }
 
+  patientShipments(patientId:string) {
+    return this.prisma.shipment.findMany({where:{order:{patientId},coldChainRequired:true},orderBy:{updatedAt:'desc'},select:{id:true,awbNumber:true,status:true,
+      events:{where:{tempCelsius:{not:null}},orderBy:{timestamp:'desc'},take:5,select:{id:true,timestamp:true,tempCelsius:true}}}});
+  }
+
+  async homeLogistics(patientId:string) {
+    const [visits,nurses,shipments]=await Promise.all([
+      this.prisma.nurseVisit.findMany({where:{patientId},select:{id:true,status:true,nurseId:true,scheduledAt:true,nurseSignoff:true,patientSignoff:true},orderBy:{scheduledAt:'desc'}}),
+      this.prisma.nurse.findMany({where:{isActive:true,isVerified:true,user:{isActive:true}},select:{id:true,user:{select:{profile:{select:{firstName:true,lastName:true}}}}}}),
+      this.prisma.shipment.findMany({where:{order:{patientId},coldChainRequired:true},select:{id:true,awbNumber:true,status:true,events:{where:{tempCelsius:{not:null}},orderBy:{timestamp:'desc'},take:20,select:{id:true,timestamp:true,tempCelsius:true}}}})
+    ]);
+    return {visits,nurses:nurses.map(n=>({id:n.id,name:[n.user.profile?.firstName,n.user.profile?.lastName].filter(Boolean).join(' ') || 'Registered nurse'})),shipments};
+  }
+
+  async assignHomeNurse(patientId:string,actorId:string,visitId:string,body:{nurseId:string;previousId:string|null;reason:string}) {
+    if(!body || typeof body.reason!=='string' || !body.reason.trim() || body.reason.length>500 || body.previousId===undefined || body.nurseId===body.previousId) throw new BadRequestException('Select a new nurse and record the reason.');
+    return this.prisma.$transaction(async tx=>{
+      const nurse=await tx.nurse.findFirst({where:{id:body.nurseId,isVerified:true,isActive:true,user:{isActive:true}}});
+      if(!nurse) throw new NotFoundException('Verified nurse unavailable.');
+      const visit=await tx.nurseVisit.findFirst({where:{id:visitId,patientId,status:'SCHEDULED',nurseId:body.previousId}});
+      if(!visit) throw new ConflictException('Dispatch has changed.');
+      const conflict=await tx.nurseVisit.findFirst({where:{id:{not:visitId},nurseId:nurse.id,scheduledAt:visit.scheduledAt,status:{in:['SCHEDULED','IN_PROGRESS']}}});
+      if(conflict) throw new ConflictException('Nurse already has a visit at this time.');
+      await tx.nurseVisit.update({where:{id:visitId},data:{nurseId:nurse.id}});
+      await tx.auditEvent.create({data:{actorId,actorRole:'CLINICIAN',action:'ASSIGN_HOME_NURSE',reason:body.reason.trim(),source:'CLINICIAN',requestId:randomUUID(),resourceId:visitId,resourceType:'NURSE_VISIT'}});
+      return {updated:true};
+    },{isolationLevel:'Serializable'});
+  }
+
+  private evaluateMedicationSafety(
+    allergyRecords: string[],
+    medications: { id: string; genericName: string; brandName: string | null; strength: string; route: string }[],
+    target: { id?: string; genericName: string; brandName?: string | null },
+  ) {
+    const names = [target.genericName, target.brandName]
+      .filter((v): v is string => !!v)
+      .map((v) => v.trim().toLowerCase());
+    return {
+      allergyRecords,
+      exactAllergyMatches: allergyRecords.filter((a) => names.includes(a.trim().toLowerCase())),
+      sameIngredient: medications.filter(
+        (m) => m.id !== target.id && m.genericName.trim().toLowerCase() === target.genericName.trim().toLowerCase(),
+      ),
+      activeRegimen: medications,
+    };
+  }
+
+  async medicationReview(patientId: string, medicationId: string) {
+    const [profile, medications] = await Promise.all([
+      this.prisma.userProfile.findUnique({ where: { userId: patientId }, select: { allergiesMed: true } }),
+      this.prisma.medication.findMany({
+        where: { patientId, status: 'ACTIVE' },
+        select: { id: true, genericName: true, brandName: true, strength: true, route: true },
+      }),
+    ]);
+    const medication = medications.find((m) => m.id === medicationId);
+    if (!medication) throw new NotFoundException('Active medication unavailable.');
+    return this.evaluateMedicationSafety(profile?.allergiesMed || [], medications, medication);
+  }
+
+  async medicationNewReview(patientId: string, genericName: string, brandName?: string) {
+    if (!genericName?.trim()) throw new BadRequestException('Generic medication name is required.');
+    const [profile, medications] = await Promise.all([
+      this.prisma.userProfile.findUnique({ where: { userId: patientId }, select: { allergiesMed: true } }),
+      this.prisma.medication.findMany({
+        where: { patientId, status: 'ACTIVE' },
+        select: { id: true, genericName: true, brandName: true, strength: true, route: true },
+      }),
+    ]);
+    return this.evaluateMedicationSafety(profile?.allergiesMed || [], medications, { genericName, brandName });
+  }
+
+  chartRegimen(patientId:string) {
+    return this.prisma.medication.findMany({where:{patientId},orderBy:{createdAt:'desc'},
+      select:{id:true,genericName:true,strength:true,route:true,status:true,prescriptions:{
+        orderBy:{version:'desc'},select:{id:true,version:true,sigText:true,changeReason:true,createdAt:true}
+      }}
+    });
+  }
+
+  chartLabs(patientId: string) {
+    return this.prisma.lab.findMany({where:{patientId},orderBy:{collectedAt:'desc'},take:200});
+  }
+
+  chartDocumentRequests(patientId: string, clinicianId: string) {
+    return this.prisma.careRequest.findMany({where:{patientId,clinicianId,submittedAt:{not:null}},select:{id:true},orderBy:{submittedAt:'desc'}});
+  }
+
+  async visitComparison(patientId:string) {
+    const visit = await this.prisma.visit.findFirst({where:{patientId,status:'COMPLETED',completedAt:{not:null}},
+      select:{completedAt:true},orderBy:{completedAt:'desc'}});
+    if (!visit?.completedAt) return {completedAt:null,before:[],after:[]};
+    const read = (period:{lte?:Date;gt?:Date}) => this.prisma.vital.findMany({
+      where:{patientId,measuredAt:period},orderBy:[{measuredAt:'desc'},{id:'desc'}],distinct:['type','unit'],
+    });
+    const [before,after] = await Promise.all([read({lte:visit.completedAt}),read({gt:visit.completedAt})]);
+    return {completedAt:visit.completedAt,before,after};
+  }
+
+  async taskHistory(patientId:string) {
+    return this.prisma.$queryRaw<{id:string;days:string[];streak:number}[]>`
+      SELECT t.id, ARRAY(SELECT d.clinic_day::text FROM task_completion_days d
+        WHERE d.tracking_id=t.tracking_id AND d.clinic_day >= (now() AT TIME ZONE 'Asia/Kolkata')::date - 6
+        ORDER BY d.clinic_day DESC) AS days,
+        (SELECT count(*)::integer FROM (
+          SELECT clinic_day, max(clinic_day) OVER () AS last_day,
+            (row_number() OVER (ORDER BY clinic_day DESC)-1)::integer AS offset_days
+          FROM task_completion_days WHERE tracking_id=t.tracking_id
+        ) days WHERE last_day >= (now() AT TIME ZONE 'Asia/Kolkata')::date - 1
+          AND clinic_day=last_day-offset_days) AS streak
+      FROM tasks t JOIN care_plan_versions v ON v.id=t.care_plan_version_id
+      JOIN care_plans p ON p.id=v.care_plan_id
+      WHERE p.patient_id=${patientId}::uuid AND v.status='ACTIVE' AND p.status='ACTIVE'`;
+  }
+
+  latestVitalsByType(patientId: string) {
+    return this.prisma.vital.findMany({ where:{patientId}, distinct:['type'], orderBy:[{measuredAt:'desc'},{id:'desc'}] });
+  }
+
   async getPatientVitals(patientId: string, limit = 50) {
     return this.prisma.vital.findMany({
       where: { patientId },
@@ -1035,7 +1155,6 @@ export class PatientService {
             where: {
               carePlanVersionId: activeVersion.id,
               type: 'EXERCISE',
-              status: 'PENDING',
               description: { in: dto.exercises },
             },
             data: {
@@ -1063,8 +1182,82 @@ export class PatientService {
     });
   }
 
-  async getMessages(patientId: string, channel: string = 'DOCTOR') {
+  async scheduleCohort(actorId:string,body:{patientIds:string[];firstSlot:string;minutes:number;requestId:string}) {
+    const start=Date.parse(body?.firstSlot);
+    if(!Array.isArray(body?.patientIds) || !body.patientIds.length || body.patientIds.length>50 ||
+      new Set(body.patientIds).size!==body.patientIds.length || ![15,30,45,60].includes(body.minutes) ||
+      !Number.isFinite(start) || start<=Date.now() || !/^[a-f0-9-]{36}$/i.test(body.requestId)) throw new BadRequestException('Review patients, future start time and visit length.');
+    const roster=await doctorPatientIds(this.prisma,actorId);
+    if(body.patientIds.some(id=>!roster.includes(id))) throw new NotFoundException('Patient unavailable.');
+    return this.prisma.$transaction(async tx=>{
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${actorId}))`;
+      const previous=await tx.auditEvent.findFirst({where:{actorId,requestId:body.requestId,action:'BATCH_FOLLOWUP'}});
+      if(previous) return {scheduled:body.patientIds.length};
+      const duration=body.minutes*60000;
+      const end=start+duration*body.patientIds.length;
+      const doctor=await tx.doctor.findFirst({where:{userId:actorId,isVerified:true}});
+      const template=await tx.formTemplateVersion.findFirst({where:{status:'ACTIVE',template:{status:'ACTIVE'}},orderBy:{createdAt:'desc'}});
+      if(!doctor || !template) throw new BadRequestException('A verified doctor and published visit template are required.');
+      const appointments=await tx.appointment.findMany({where:{status:'BOOKED',scheduledAt:{lt:new Date(end)},OR:[{doctorId:doctor.id},{patientId:{in:body.patientIds}}]},select:{doctorId:true,patientId:true,scheduledAt:true,durationMinutes:true}});
+      const standalone=await tx.visit.findMany({where:{appointmentId:null,clinicianId:actorId,status:{in:['SCHEDULED','IN_PROGRESS']},startedAt:{gt:new Date(start-30*60000),lt:new Date(end)}}});
+      const intake=await tx.careRequest.count({where:{clinicianId:actorId,scheduledAt:{gt:new Date(start-30*60000),lt:new Date(end)}}});
+      if(standalone.length || intake) throw new ConflictException('An existing consultation overlaps this schedule.');
+      for(const [index,patientId] of body.patientIds.entries()){
+        const slot=start+index*duration;
+        if(appointments.some(a=>(a.doctorId===doctor.id || a.patientId===patientId) && a.scheduledAt.getTime()<slot+duration && a.scheduledAt.getTime()+a.durationMinutes*60000>slot)) throw new ConflictException('One or more slots overlap an appointment.');
+        const scheduledAt=new Date(slot);
+        const appointment=await tx.appointment.create({data:{patientId,doctorId:doctor.id,mode:'PHONE',scheduledAt,durationMinutes:body.minutes}});
+        await tx.visit.create({data:{patientId,clinicianId:actorId,appointmentId:appointment.id,templateId:template.templateId,templateVersion:template.versionNumber,startedAt:scheduledAt,idempotencyKey:body.requestId+':'+patientId}});
+        const thread=await tx.messageThread.findFirst({where:{patientId,subject:'DOCTOR'}}) || await tx.messageThread.create({data:{patientId,subject:'DOCTOR'}});
+        await tx.messageThread.update({where:{id:thread.id},data:{isOpen:true}});
+        await tx.message.create({data:{threadId:thread.id,senderId:actorId,senderRole:'DOCTOR',content:'Your phone follow-up is scheduled for '+scheduledAt.toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST.'}});
+      }
+      await tx.auditEvent.create({data:{actorId,actorRole:'CLINICIAN',resourceType:'COHORT',resourceId:body.requestId,requestId:body.requestId,action:'BATCH_FOLLOWUP',source:'CLINICIAN'}});
+      return {scheduled:body.patientIds.length};
+    },{isolationLevel:'Serializable',timeout:20000});
+  }
+
+  async messageCohort(actorId:string,body:{patientIds:string[];content:string;requestId:string}) {
+    if(!body || !Array.isArray(body.patientIds) || !body.patientIds.length || body.patientIds.length>50 ||
+      typeof body.content!=='string' || !body.content.trim() || body.content.length>2000 ||
+      !/^[a-f0-9-]{36}$/i.test(body.requestId)) throw new BadRequestException('Review recipients and message.');
+    const ids=[...new Set(body.patientIds)].sort();
+    const roster=new Set(await doctorPatientIds(this.prisma,actorId));
+    if(ids.some(id=>!roster.has(id))) throw new NotFoundException('A selected patient is unavailable.');
+    return this.prisma.$transaction(async tx=>{
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${actorId+body.requestId}))`;
+      const previous=await tx.auditEvent.findFirst({where:{actorId,requestId:body.requestId,action:'COHORT_MESSAGE'}});
+      if(previous) return {sent:ids.length};
+      for(const patientId of ids){
+        const thread=await tx.messageThread.findFirst({where:{patientId,subject:'DOCTOR'}}) ||
+          await tx.messageThread.create({data:{patientId,subject:'DOCTOR'}});
+        await tx.message.create({data:{threadId:thread.id,senderId:actorId,senderRole:'DOCTOR',content:body.content.trim()}});
+      }
+      await tx.auditEvent.create({data:{actorId,actorRole:'CLINICIAN',resourceType:'COHORT',resourceId:body.requestId,requestId:body.requestId,action:'COHORT_MESSAGE',source:'CLINICIAN'}});
+      return {sent:ids.length};
+    });
+  }
+
+  async resolveThread(patientId:string,channel:string,lastMessageId:string) {
+    if(!['DOCTOR','NURSE'].includes(channel) || typeof lastMessageId!=='string') throw new BadRequestException('Choose a patient conversation.');
+    return this.prisma.$transaction(async tx=>{
+      const thread=await tx.messageThread.findFirst({where:{patientId,subject:channel},include:{messages:{orderBy:{createdAt:'desc'},take:1}}});
+      if(!thread || thread.messages[0]?.id!==lastMessageId) throw new ConflictException('Review the latest message first.');
+      return tx.messageThread.update({where:{id:thread.id},data:{isOpen:false},select:{isOpen:true}});
+    },{isolationLevel:'Serializable'});
+  }
+
+  async inboxThreads(clinicianId:string) {
+    const patients=await doctorPatientIds(this.prisma,clinicianId);
+    const threads=await this.prisma.messageThread.findMany({where:{patientId:{in:patients},subject:{in:['DOCTOR','NURSE','Care Team Communication']}},
+      select:{id:true,patientId:true,subject:true,isOpen:true,messages:{orderBy:{createdAt:'desc'},take:1,select:{content:true,senderRole:true,readAt:true,createdAt:true}}}});
+    return threads.flatMap(t=>t.messages.map(m=>({id:t.id,patientId:t.patientId,isOpen:t.isOpen,channel:t.subject==='NURSE'?'NURSE':'DOCTOR',...m})));
+  }
+
+  async getMessages(patientId: string, channel: string = 'DOCTOR', staff=false) {
+    if (staff && channel === 'INTERNAL') return this.prisma.staffMessage.findMany({where:{patientId},orderBy:{createdAt:'asc'}});
     const targetChannel = (channel || 'DOCTOR').toUpperCase();
+    if (!['DOCTOR','NURSE'].includes(targetChannel)) throw new BadRequestException('Unknown patient channel.');
 
     let thread = await this.prisma.messageThread.findFirst({
       where: {
@@ -1095,44 +1288,10 @@ export class PatientService {
       }
     }
 
-    if (!thread) {
-      // Create initial thread with an introductory clinical greeting
-      thread = await this.prisma.messageThread.create({
-        data: {
-          patientId,
-          subject: targetChannel,
-        },
-        include: {
-          messages: true,
-        },
-      });
-
-      const initialGreeting =
-        targetChannel === 'NURSE'
-          ? 'Namaste! I am Nurse Priya K., your assigned visiting metabolic technician. This is our direct channel for at-home injection schedules, cold-chain carrier verification, and subcutaneous site rotation.'
-          : 'Hello! I am Dr. Priya Sharma, MD, your lead endocrinologist. This is our clinical channel for prescription titration, symptom evaluations, and lab review.';
-
-      const senderRole = targetChannel === 'NURSE' ? 'NURSE' : 'DOCTOR';
-
-      await this.prisma.message.create({
-        data: {
-          threadId: thread.id,
-          senderId: patientId,
-          senderRole,
-          content: initialGreeting,
-        },
-      });
-
-      thread = await this.prisma.messageThread.findUnique({
-        where: { id: thread.id },
-        include: {
-          messages: {
-            orderBy: { createdAt: 'asc' },
-          },
-        },
-      }) as any;
+    if(thread && staff) {
+      const unread=thread.messages.filter(m=>m.senderRole==='PATIENT' && !m.readAt).map(m=>m.id);
+      if(unread.length) await this.prisma.message.updateMany({where:{id:{in:unread},readAt:null},data:{readAt:new Date()}});
     }
-
     return thread?.messages || [];
   }
 
@@ -1141,8 +1300,12 @@ export class PatientService {
     senderRole: string,
     content: string,
     channel: string = 'DOCTOR',
+    staffId?: string,
   ) {
+    if(typeof content !== 'string' || !content.trim() || content.length>2000) throw new BadRequestException('Write a message of up to 2000 characters.');
+    if(staffId && channel==='INTERNAL') return this.prisma.staffMessage.create({data:{patientId,senderId:staffId,senderRole,content:content.trim()}});
     const targetChannel = (channel || 'DOCTOR').toUpperCase();
+    if (!['DOCTOR','NURSE'].includes(targetChannel)) throw new BadRequestException('Unknown patient channel.');
 
     let thread = await this.prisma.messageThread.findFirst({
       where: {
@@ -1160,60 +1323,10 @@ export class PatientService {
       });
     }
 
-    const message = await this.prisma.message.create({
-      data: {
-        threadId: thread.id,
-        senderId: patientId,
-        senderRole: senderRole || 'PATIENT',
-        content,
-      },
-    });
-
-    // Provide contextual clinical response if patient messaged
-    if (senderRole === 'PATIENT') {
-      const lower = content.toLowerCase();
-      setTimeout(async () => {
-        try {
-          let replyContent = '';
-          const responderRole = targetChannel === 'NURSE' ? 'NURSE' : 'DOCTOR';
-
-          if (targetChannel === 'NURSE') {
-            if (lower.includes('temp') || lower.includes('cold') || lower.includes('sensor')) {
-              replyContent = 'Nurse Priya K.: Digital sensor on carrier BOX-4029-BLR is actively logging 4.1°C (2°C–8°C safe zone). The seal is intact.';
-            } else if (lower.includes('site') || lower.includes('thigh') || lower.includes('pain') || lower.includes('rotate')) {
-              replyContent = 'Nurse Priya K.: For this upcoming dose, we will target the right anterior thigh to prevent lipohypertrophy. I will apply a cooling alcohol wipe beforehand.';
-            } else if (lower.includes('time') || lower.includes('when') || lower.includes('slot') || lower.includes('arrive')) {
-              replyContent = 'Nurse Priya K.: I have your appointment logged for your morning slot. I will call ~15 minutes before arrival at your residence.';
-            } else {
-              replyContent = 'Nurse Priya K.: Noted! I have recorded this in your dispatch ledger. I will bring sterile prep materials and your calibrated dose.';
-            }
-          } else {
-            // DOCTOR channel
-            if (lower.includes('nausea') || lower.includes('vomit') || lower.includes('gi') || lower.includes('stomach')) {
-              replyContent = 'Dr. Priya Sharma: Mild transient nausea is common during the initial 4 weeks of GLP-1 titration. Sip electrolyte water, split meals into small portions, and avoid high-fat foods. If it persists beyond 48h, we will evaluate antiemetics.';
-            } else if (lower.includes('titrat') || lower.includes('dose') || lower.includes('0.5') || lower.includes('increase')) {
-              replyContent = 'Dr. Priya Sharma: Your Day 28 titration review is on schedule. We will review your glycemic response and GI tolerance during our consultation before authorizing the 0.5mg escalation.';
-            } else if (lower.includes('diet') || lower.includes('protein') || lower.includes('food') || lower.includes('craving')) {
-              replyContent = 'Dr. Priya Sharma: Target a minimum of 85–110g protein daily from paneer, lentils, whey or eggs to preserve lean muscle mass while caloric intake is reduced.';
-            } else {
-              replyContent = 'Dr. Priya Sharma: Thank you for the update. I have reviewed your clinical note. Continue your current protocol and let me know if you experience any acute changes.';
-            }
-          }
-
-          await this.prisma.message.create({
-            data: {
-              threadId: thread.id,
-              senderId: patientId,
-              senderRole: responderRole,
-              content: replyContent,
-            },
-          });
-        } catch (err: any) {
-          this.logger.warn(`Could not generate auto-reply: ${err?.message}`);
-        }
-      }, 700);
-    }
-
+    const [,message]=await this.prisma.$transaction([
+      this.prisma.messageThread.update({where:{id:thread.id},data:{isOpen:true}}),
+      this.prisma.message.create({data:{threadId:thread.id,senderId:staffId || patientId,senderRole:senderRole || 'PATIENT',content}}),
+    ]);
     return message;
   }
 
@@ -1343,6 +1456,25 @@ export class PatientService {
       answersCount: Object.keys(answers || {}).length,
       message: 'Pre-visit check-in answers recorded in clinical record.',
     };
+  }
+
+  async startIntake(clinicianId:string, data:{firstName:string;lastName:string;email:string;heightCm?:number;weightKg?:number}) {
+    if (!data || [data.firstName,data.lastName,data.email].some(v=>typeof v!=='string' || !v.trim() || v.length>254) ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email) ||
+        [data.heightCm,data.weightKg].some(v=>v!=null && (!Number.isFinite(v) || v<=0))) throw new BadRequestException('Check patient details.');
+    const passwordHash = await bcrypt.hash(randomUUID(),12);
+    try {
+      return await this.prisma.$transaction(async tx=>{
+        const patient = await tx.user.create({data:{role:'PATIENT',email:data.email.trim().toLowerCase(),passwordHash,
+          profile:{create:{firstName:data.firstName.trim(),lastName:data.lastName.trim(),heightCm:data.heightCm}}},select:{id:true}});
+        await tx.carePlan.create({data:{patientId:patient.id,createdBy:clinicianId,status:'DRAFT'}});
+        if (data.weightKg) await tx.vital.create({data:{patientId:patient.id,type:'WEIGHT',unit:'kg',value:data.weightKg,source:'CLINICIAN_ENTERED',measuredAt:new Date()}});
+        return patient;
+      });
+    } catch (err) {
+      if ((err as {code?:string}).code==='P2002') throw new ConflictException('This email is already registered.');
+      throw err;
+    }
   }
 
   async onboardPatient(clinicianId: string, dto: OnboardPatientDto) {

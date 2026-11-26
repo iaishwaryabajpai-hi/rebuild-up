@@ -106,7 +106,7 @@ export function FloatingDock({
 
         {/* Signature Cream Pill "Start" Button (Exact Hero Theme Match) */}
         <Link
-          href="/checkout"
+          href="/care"
           className="ml-2 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-[#FAF8F5] text-[#041F14] text-xs font-semibold transition-all duration-200 hover:bg-white hover:scale-[1.03] active:scale-[0.98] shadow-[0_4px_16px_rgba(0,0,0,0.35)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
         >
           <span>Start Program</span>

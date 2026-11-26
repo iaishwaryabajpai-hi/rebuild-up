@@ -57,6 +57,7 @@ export const InjectionBookingScreen: React.FC<InjectionBookingScreenProps> = ({
   const [showColdChainTracker, setShowColdChainTracker] = useState(false);
   const [isBooking, setIsBooking] = useState(false);
   const [isBooked, setIsBooked] = useState(false);
+  const [bookingError,setBookingError]=useState('');
   const [isNurseApproved, setIsNurseApproved] = useState(false);
   const [isApprovingNurse, setIsApprovingNurse] = useState(false);
 
@@ -95,33 +96,26 @@ export const InjectionBookingScreen: React.FC<InjectionBookingScreenProps> = ({
         dispatchStatus: 'REQUESTED',
       } as any);
       const visitId = res?.visit?.id || res?.id || null;
-      if (visitId) setCreatedVisitId(visitId);
+      if (!visitId) throw new Error('The visit request was not confirmed.');
+      setCreatedVisitId(visitId);
       setShowColdChainTracker(true);
       setIsBooked(true);
       if (onBookingConfirmed) onBookingConfirmed();
     } catch (err) {
-      console.warn('Booking scheduled via fallback:', err);
-      setShowColdChainTracker(true);
-      setIsBooked(true);
-      if (onBookingConfirmed) onBookingConfirmed();
+      setBookingError((err as Error).message || 'Could not submit the visit request.');
     } finally {
       setIsBooking(false);
     }
   };
 
   const handleNurseApproveVisit = async () => {
-    if (!createdVisitId) {
-      setIsNurseApproved(true);
-      return;
-    }
+    if (!createdVisitId)return;
     setIsApprovingNurse(true);
     try {
-      await api.approveVisitRequest(createdVisitId);
-      setIsNurseApproved(true);
-      if (onBookingConfirmed) onBookingConfirmed();
-    } catch (e) {
-      console.warn('Could not approve visit request:', e);
-      setIsNurseApproved(true);
+      const today=await api.getTodayView();
+      const approved=today.upcomingVisit?.id===createdVisitId && ['APPROVED','COMPLETED'].includes(today.upcomingVisit?.dispatchStatus || '');
+      setIsNurseApproved(approved);setBookingError(approved?'':'Awaiting clinical approval.');
+    } catch { setBookingError('Could not refresh visit status.');
     } finally {
       setIsApprovingNurse(false);
     }
@@ -129,6 +123,7 @@ export const InjectionBookingScreen: React.FC<InjectionBookingScreenProps> = ({
 
   return (
     <View style={styles.container}>
+      {!!bookingError && <Text accessibilityRole="alert">{bookingError}</Text>}
       {/* Top App Bar with Close */}
       <View style={styles.topBar}>
         <TouchableOpacity style={styles.iconBtn} onPress={onClose} activeOpacity={0.7}>
@@ -543,7 +538,7 @@ export const InjectionBookingScreen: React.FC<InjectionBookingScreenProps> = ({
                     </Text>
                   </View>
                   <Text style={{ fontFamily: Fonts.body, fontSize: 13, color: '#B45309', lineHeight: 18 }}>
-                    You requested an at-home injection visit for {bookingDays[selectedDayIndex].weekday}, {bookingDays[selectedDayIndex].month} {bookingDays[selectedDayIndex].dayNum} ({timeSlotLabel}). Nurse Priya K. is reviewing the slot.
+                    You requested an at-home injection visit for {bookingDays[selectedDayIndex].weekday}, {bookingDays[selectedDayIndex].month} {bookingDays[selectedDayIndex].dayNum} ({timeSlotLabel}). Your care team will review the request.
                   </Text>
 
                   <TouchableOpacity
@@ -568,7 +563,7 @@ export const InjectionBookingScreen: React.FC<InjectionBookingScreenProps> = ({
                       <>
                         <Icon name="check_circle" size={18} color="#FFFFFF" />
                         <Text style={{ fontFamily: Fonts.bodyBold, fontSize: 14, color: '#FFFFFF' }}>
-                          Simulate Nurse Approval & Lock Slot
+                          Refresh approval status
                         </Text>
                       </>
                     )}

@@ -13,6 +13,7 @@ import {
   SourceType,
 } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
+import { doctorPatientIds } from '../patient/doctor-patients';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SyncEngineService } from '../sync/sync-engine.service';
@@ -36,6 +37,8 @@ export interface PrescribeMedicationDto {
 }
 
 export interface UpdatePrescriptionDto {
+  changeReason?:string;
+  expectedVersion?:number;
   sigText: string;
   doseValue: number;
   doseUnit: string;
@@ -103,27 +106,48 @@ export class MedicationService {
   }
 
   /// Prescribe a new medication — creates Medication + Prescription v1 + Reminders + Refill record
-  async prescribeMedication(prescriberId: string, dto: PrescribeMedicationDto) {
+  async prescribeMedication(prescriberId: string, dto: PrescribeMedicationDto, role?: string) {
+    if (
+      !dto ||
+      !dto.patientId?.trim() ||
+      !dto.genericName?.trim() ||
+      !dto.formulation?.trim() ||
+      !dto.route?.trim() ||
+      !dto.strength?.trim() ||
+      !dto.sigText?.trim() ||
+      !dto.doseUnit?.trim() ||
+      !dto.frequency?.trim() ||
+      !Number.isFinite(dto.doseValue) ||
+      dto.doseValue <= 0 ||
+      !Number.isFinite(Date.parse(dto.startDate))
+    ) {
+      throw new BadRequestException('Review medication details, dose, units, frequency, instructions, and start date.');
+    }
+
+    if (role === 'CLINICIAN' && !(await doctorPatientIds(this.prisma, prescriberId)).includes(dto.patientId)) {
+      throw new NotFoundException('Patient not found');
+    }
+
     const medication = await this.prisma.medication.create({
       data: {
         patientId: dto.patientId,
-        genericName: dto.genericName,
-        brandName: dto.brandName,
-        formulation: dto.formulation,
-        route: dto.route,
-        strength: dto.strength,
+        genericName: dto.genericName.trim(),
+        brandName: dto.brandName?.trim() || undefined,
+        formulation: dto.formulation.trim(),
+        route: dto.route.trim(),
+        strength: dto.strength.trim(),
         prescriberId,
         status: MedicationStatus.ACTIVE,
         prescriptions: {
           create: {
             version: 1,
-            sigText: dto.sigText,
+            sigText: dto.sigText.trim(),
             doseValue: dto.doseValue,
-            doseUnit: dto.doseUnit,
-            frequency: dto.frequency,
+            doseUnit: dto.doseUnit.trim(),
+            frequency: dto.frequency.trim(),
             startDate: new Date(dto.startDate),
             endDate: dto.endDate ? new Date(dto.endDate) : null,
-            instructionsSource: dto.instructionsSource,
+            instructionsSource: dto.instructionsSource?.trim() || 'CLINICIAN',
             prescribedBy: prescriberId,
           },
         },
@@ -186,7 +210,7 @@ export class MedicationService {
   async updatePrescription(
     medicationId: string,
     prescriberId: string,
-    dto: UpdatePrescriptionDto,
+    dto: UpdatePrescriptionDto, role?:string,
   ) {
     const medication = await this.prisma.medication.findUnique({
       where: { id: medicationId },
@@ -202,6 +226,9 @@ export class MedicationService {
       throw new NotFoundException('Medication not found');
     }
 
+    if (role==='CLINICIAN' && !(await doctorPatientIds(this.prisma,prescriberId)).includes(medication.patientId)) throw new NotFoundException('Medication not found');
+    if (dto.expectedVersion != null && dto.expectedVersion !== (medication.prescriptions[0]?.version || 0)) throw new ConflictException('Prescription changed. Reopen the chart to review.');
+    if (!Number.isFinite(dto.doseValue) || dto.doseValue <= 0 || !dto.doseUnit?.trim() || !dto.frequency?.trim() || !dto.sigText?.trim() || !Number.isFinite(Date.parse(dto.startDate))) throw new BadRequestException('Review dose, units, instructions, frequency and start date.');
     const latestPrescription = medication.prescriptions[0];
     const newVersion = (latestPrescription?.version ?? 0) + 1;
 
@@ -217,7 +244,7 @@ export class MedicationService {
         endDate: dto.endDate ? new Date(dto.endDate) : null,
         instructionsSource: dto.instructionsSource,
         prescribedBy: prescriberId,
-        changeReason: 'Clinical titration/adjustment',
+        changeReason: dto.changeReason?.trim() || 'Clinical titration/adjustment',
       },
     });
 
@@ -238,13 +265,27 @@ export class MedicationService {
   }
 
   /// Change medication status (DISCONTINUED, ON_HOLD, etc.)
-  async updateStatus(medicationId: string, actorId: string, status: MedicationStatus, reason?: string) {
+  async updateStatus(
+    medicationId: string,
+    actorId: string,
+    status: MedicationStatus,
+    reason?: string,
+    role?: string,
+  ) {
     const med = await this.prisma.medication.findUnique({
       where: { id: medicationId },
     });
 
     if (!med) {
       throw new NotFoundException('Medication not found');
+    }
+
+    if (role === 'CLINICIAN' && !(await doctorPatientIds(this.prisma, actorId)).includes(med.patientId)) {
+      throw new NotFoundException('Medication not found');
+    }
+
+    if (!Object.values(MedicationStatus).includes(status)) {
+      throw new BadRequestException('Invalid medication status.');
     }
 
     const updated = await this.prisma.medication.update({

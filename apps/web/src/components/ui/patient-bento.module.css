@@ -1,0 +1,31 @@
+
+.grid{flex:1;grid-auto-rows:minmax(245px,1fr);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;color:#f8f8f8;font:14px/1.4 Arial,Helvetica,sans-serif}
+.card,.wide{display:flex;flex-direction:column;min-width:0;min-height:245px;padding:16px;border-radius:20px;background:#171717;color:inherit;text-decoration:none;box-shadow:inset 0 1px #292929}
+.wide{grid-column:span 2}
+.grid h2{font:600 16px/1.25 Arial,sans-serif;letter-spacing:-.025em;color:white;margin:0}
+.grid p{font-size:13px;line-height:1.45;color:#aaa;margin:5px 0 12px;max-width:36ch}
+.visual{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;border:1px solid #282828;border-radius:15px;background:#101010;padding:10px}
+.card:hover,.wide:hover{background:#1d1d1d}.card:focus-visible,.wide:focus-visible{outline:2px solid #69baff}
+.visual svg{max-width:100%;max-height:100%}
+@media(max-width:760px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.wide{grid-column:auto}.card:last-child{grid-column:span 2}}
+@media(max-width:520px){.grid{grid-template-columns:1fr}.card:last-child{grid-column:auto}.card,.wide{height:255px}}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .card, .wide {
+    transform-style: preserve-3d;
+    transition: transform 180ms ease-out, box-shadow 180ms ease-out;
+  }
+  .card:hover, .wide:hover, .card:focus-visible, .wide:focus-visible {
+    transform: perspective(1000px) rotateX(var(--pitch, 2deg)) rotateY(var(--yaw, -2deg));
+    box-shadow: inset 0 1px #555, 0 8px 24px #0008;
+  }
+  .visual { transform: translateZ(5px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .visual { animation: revealDepth 480ms ease-out both; }
+}
+@keyframes revealDepth {
+  from { opacity: 0; transform: perspective(900px) rotateX(5deg) translateY(6px); }
+  to { opacity: 1; transform: perspective(900px) rotateX(0); }
+}

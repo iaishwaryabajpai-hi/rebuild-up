@@ -64,54 +64,27 @@ export class VisitController {
   }
 
   @Post('schedule')
+  @Roles(UserRole.PATIENT,UserRole.CLINICIAN)
   async scheduleVisit(@Req() req: any, @Body() dto: any) {
     return this.visitService.scheduleVisit(req.user.id, req.user.role, dto);
   }
 
-  @Post(':id/administer-injection')
-  async administerInjection(
-    @Param('id') id: string,
-    @Req() req: any,
-    @Body('site') site?: string,
-  ) {
-    return this.visitService.administerInjection(id, req.user.id, site);
-  }
-
-  @Post(':id/approve-request')
-  async approveVisitRequest(
-    @Param('id') id: string,
-    @Req() req: any,
-    @Body('confirmedSlot') confirmedSlot?: string,
-  ) {
-    return this.visitService.approveVisitRequest(id, req.user.id, confirmedSlot);
-  }
-
-  @Post(':id/confirm-done')
-  async confirmVisitDone(
-    @Param('id') id: string,
-    @Req() req: any,
-    @Body('role') role?: 'PATIENT' | 'NURSE',
-    @Body('site') site?: string,
-  ) {
-    const actorRole = role || (req.user.role === 'PATIENT' ? 'PATIENT' : 'NURSE');
-    return this.visitService.confirmVisitDone(id, req.user.id, actorRole, site);
+  @Post(':id/approve-dispatch')
+  @Roles(UserRole.CLINICIAN)
+  approveDispatch(@Param('id') id:string,@Req() req:any) {
+    return this.visitService.approveDispatch(id,req.user.id);
   }
 
   @Post(':id/patient-confirm-done')
-  async patientConfirmDone(
-    @Param('id') id: string,
-    @Req() req: any,
-  ) {
-    return this.visitService.confirmVisitDone(id, req.user.id, 'PATIENT');
+  @Roles(UserRole.PATIENT)
+  patientConfirmDone(@Param('id') id:string,@Req() req:any) {
+    return this.visitService.confirmVisitDone(id,req.user.id,'PATIENT');
   }
 
   @Post(':id/nurse-confirm-done')
-  async nurseConfirmDone(
-    @Param('id') id: string,
-    @Req() req: any,
-    @Body('site') site?: string,
-  ) {
-    return this.visitService.confirmVisitDone(id, req.user.id, 'NURSE', site);
+  @Roles(UserRole.NURSE)
+  nurseConfirmDone(@Param('id') id:string,@Req() req:any) {
+    return this.visitService.confirmVisitDone(id,req.user.id,'NURSE');
   }
 
   @Post(':id/cancel')
@@ -157,6 +130,24 @@ export class VisitController {
     @Body() dto: AddVisitNoteDto,
   ) {
     return this.visitService.addNote(id, req.user.id, dto);
+  }
+
+  @Get(':id/draft')
+  @Roles(UserRole.CLINICIAN)
+  readDraft(@Param('id') id: string, @Req() req: any) {
+    return this.visitService.readDraft(id, req.user.id);
+  }
+
+  @Post(':id/draft')
+  @Roles(UserRole.CLINICIAN)
+  saveDraft(@Param('id') id: string, @Req() req: any, @Body() body: { revision: number; fields: Record<string,string> }) {
+    return this.visitService.saveDraft(id, req.user.id, body);
+  }
+
+  @Post(':id/sign')
+  @Roles(UserRole.CLINICIAN)
+  sign(@Param('id') id: string, @Req() req: any, @Body() body: {patientId: string; notes: string; summary: string}) {
+    return this.visitService.sign(id, req.user.id, body);
   }
 
   @Post(':id/complete')

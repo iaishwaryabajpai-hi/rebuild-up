@@ -46,7 +46,7 @@ export function FinalCtaSection() {
             variant="primary"
             size="lg"
             arrow
-            href="/checkout?plan=core"
+            href="/care?plan=core"
             className="shadow-[0_8px_32px_rgba(250,248,245,0.22)]"
           >
             Start Core Program

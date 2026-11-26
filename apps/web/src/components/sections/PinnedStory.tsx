@@ -263,7 +263,7 @@ export function PinnedStory() {
                       <span>→</span>
                     </button>
 
-                    <Button variant="primary" size="sm" arrow href="/checkout">
+                    <Button variant="primary" size="sm" arrow href="/care">
                       Get Evaluated
                     </Button>
                   </div>

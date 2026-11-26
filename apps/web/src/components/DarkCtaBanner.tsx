@@ -55,7 +55,7 @@ export function DarkCtaBanner() {
 
             <div style={{ display: 'flex', justifyContent: 'center', gap: '16px', flexWrap: 'wrap' }}>
               <Link
-                href="/checkout"
+                href="/care"
                 className="btn-pill-cream"
                 style={{
                   padding: '14px 34px',

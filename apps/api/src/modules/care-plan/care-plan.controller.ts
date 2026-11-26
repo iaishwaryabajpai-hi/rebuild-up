@@ -86,11 +86,13 @@ export class CarePlanController {
   }
 
   @Patch('tasks/:taskId/status')
+  @Roles(UserRole.PATIENT, UserRole.CLINICIAN, UserRole.MEDICAL_ADMIN, UserRole.SUPER_ADMIN)
   async updateTaskStatus(
+    @Req() req:any,
     @Param('taskId') taskId: string,
     @Body('status') status: TaskStatus,
   ) {
-    return this.carePlanService.updateTaskStatus(taskId, status);
+    return this.carePlanService.updateTaskStatus(taskId, status,req.user);
   }
 
   @Post(':id/constraints')
@@ -109,7 +111,7 @@ export class CarePlanController {
     @Req() req: any,
     @Body() dto: { type: string; description: string; schedule?: string; recurrence?: string },
   ) {
-    return this.carePlanService.addTask(id, req.user.id, dto);
+    return this.carePlanService.addTask(id, req.user.id, dto,req.user.role);
   }
 
   @Post('patient/:patientId/assign-protocol')

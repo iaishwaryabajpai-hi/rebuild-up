@@ -1,3 +1,4 @@
+import { doctorPatientIds } from '../patient/doctor-patients';
 import {
   Injectable,
   NotFoundException,
@@ -519,12 +520,14 @@ export class CarePlanService {
     return newVersion;
   }
 
-  async updateTaskStatus(taskId: string, status: TaskStatus) {
+  async updateTaskStatus(taskId: string, status: TaskStatus, actor:{id:string;role:string}) {
     const task = await this.prisma.task.findUnique({
       where: { id: taskId },
     });
 
-    if (!task) {
+    if (!Object.values(TaskStatus).includes(status)) throw new BadRequestException('Unknown task status.');
+    if (!task || (actor.role === 'PATIENT' && task.ownerId !== actor.id) ||
+        (actor.role === 'CLINICIAN' && !(await doctorPatientIds(this.prisma,actor.id)).includes(task.ownerId))) {
       throw new NotFoundException('Task not found');
     }
 
@@ -562,7 +565,8 @@ export class CarePlanService {
     description: string;
     schedule?: string;
     recurrence?: string;
-  }) {
+    goalMetric?:string;
+  },role?:string) {
     const carePlan = await this.prisma.carePlan.findUnique({
       where: { id: carePlanId },
       include: {
@@ -578,11 +582,17 @@ export class CarePlanService {
       throw new NotFoundException('Active care plan not found');
     }
 
+    if(role==='CLINICIAN' && !(await doctorPatientIds(this.prisma,actorId)).includes(carePlan.patientId)) throw new NotFoundException('Care plan unavailable');
+    if(!dto.description?.trim() || !dto.type?.trim()) throw new BadRequestException('Task type and instructions are required.');
+    if (dto.goalMetric && !await this.prisma.goal.findFirst({where:{carePlanVersionId:carePlan.versions[0].id,metric:dto.goalMetric}})) {
+      throw new BadRequestException('Select a goal from the active plan.');
+    }
     return this.prisma.task.create({
       data: {
         carePlanVersionId: carePlan.versions[0].id,
         type: dto.type,
         description: dto.description,
+        goalMetric:dto.goalMetric || null,
         schedule: dto.schedule,
         recurrence: dto.recurrence || 'DAILY',
         ownerId: carePlan.patientId,

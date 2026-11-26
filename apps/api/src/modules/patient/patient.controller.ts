@@ -1,3 +1,4 @@
+import { screenDraft } from './order-sign-screen';
 import {
   Controller,
   Get,
@@ -56,14 +57,6 @@ export class PatientController {
     return this.patientService.processMembershipCheckout(req.user.id, dto);
   }
 
-  @Post('me/approve-plan')
-  async approveMyPlan(
-    @Req() req: any,
-    @Body() dto: { drug?: string; dose?: string },
-  ) {
-    return this.patientService.approveCarePlan(req.user.id, req.user.id, dto);
-  }
-
   @Post(':id/approve-plan')
   @Roles(UserRole.CLINICIAN, UserRole.MEDICAL_ADMIN, UserRole.SUPER_ADMIN)
   async approvePatientPlan(
@@ -71,8 +64,13 @@ export class PatientController {
     @Req() req: any,
     @Body() dto: { drug?: string; dose?: string },
   ) {
+    if (req.user.role === UserRole.CLINICIAN) await this.patientService.requireDoctorPatient(req.user.id, id);
     return this.patientService.approveCarePlan(id, req.user.id, dto);
   }
+
+  @Get('me/shipments')
+  @Roles(UserRole.PATIENT)
+  myShipments(@Req() req:any){return this.patientService.patientShipments(req.user.id);}
 
   @Get('me/meals')
   async getMyMeals(@Req() req: any, @Query('limit') limit?: string) {
@@ -128,7 +126,7 @@ export class PatientController {
   ) {
     return this.patientService.sendMessage(
       req.user.id,
-      senderRole || req.user.role || 'PATIENT',
+      req.user.role || 'PATIENT',
       content,
       channel,
     );
@@ -180,15 +178,23 @@ export class PatientController {
     UserRole.SUPER_ADMIN,
   )
   async listPatients(
+    @Req() req: any,
     @Query('search') search?: string,
     @Query('limit') limit?: string,
     @Query('offset') offset?: string,
   ) {
     return this.patientService.listPatients({
+      doctorId: req.user.role === UserRole.CLINICIAN ? req.user.id : undefined,
       search,
       limit: limit ? parseInt(limit, 10) : 50,
       offset: offset ? parseInt(offset, 10) : 0,
     });
+  }
+
+  @Post('intake')
+  @Roles(UserRole.CLINICIAN)
+  startIntake(@Req() req:any,@Body() data:Parameters<PatientService['startIntake']>[1]) {
+    return this.patientService.startIntake(req.user.id,data);
   }
 
   @Post('onboard')
@@ -204,6 +210,22 @@ export class PatientController {
     return this.patientService.onboardPatient(req.user.id, dto);
   }
 
+  @Post('cohort-followups')
+  @Roles(UserRole.CLINICIAN)
+  scheduleCohort(@Req() req:any,@Body() body:Parameters<PatientService['scheduleCohort']>[1]) {
+    return this.patientService.scheduleCohort(req.user.id,body);
+  }
+
+  @Post('cohort-message')
+  @Roles(UserRole.CLINICIAN)
+  messageCohort(@Req() req:any,@Body() body:Parameters<PatientService['messageCohort']>[1]) {
+    return this.patientService.messageCohort(req.user.id,body);
+  }
+
+  @Get('inbox-threads')
+  @Roles(UserRole.CLINICIAN)
+  inboxThreads(@Req() req:any) {return this.patientService.inboxThreads(req.user.id);}
+
   @Get(':id')
   @Roles(
     UserRole.CLINICIAN,
@@ -213,7 +235,8 @@ export class PatientController {
     UserRole.ORG_ADMIN,
     UserRole.SUPER_ADMIN,
   )
-  async getPatientById(@Param('id') id: string) {
+  async getPatientById(@Req() req: any, @Param('id') id: string) {
+    if (req.user.role === UserRole.CLINICIAN) await this.patientService.requireDoctorPatient(req.user.id, id);
     return this.patientService.getProfile(id);
   }
 
@@ -226,7 +249,8 @@ export class PatientController {
     UserRole.ORG_ADMIN,
     UserRole.SUPER_ADMIN,
   )
-  async getPatientTodayById(@Param('id') id: string) {
+  async getPatientTodayById(@Req() req: any, @Param('id') id: string) {
+    if (req.user.role === UserRole.CLINICIAN) await this.patientService.requireDoctorPatient(req.user.id, id);
     return this.patientService.getTodayView(id);
   }
 
@@ -240,10 +264,103 @@ export class PatientController {
     UserRole.SUPER_ADMIN,
   )
   async getPatientMeals(
-    @Param('id') id: string,
+    @Req() req: any, @Param('id') id: string,
     @Query('limit') limit?: string
   ) {
+    if (req.user.role === UserRole.CLINICIAN) await this.patientService.requireDoctorPatient(req.user.id, id);
     return this.patientService.getPatientMeals(id, limit ? parseInt(limit, 10) : 20);
+  }
+
+  @Get(':id/home-logistics')
+  @Roles(UserRole.CLINICIAN,UserRole.MEDICAL_ADMIN)
+  async homeLogistics(@Req() req:any,@Param('id') id:string) {
+    if(req.user.role==='CLINICIAN') await this.patientService.requireDoctorPatient(req.user.id,id);
+    return this.patientService.homeLogistics(id);
+  }
+
+  @Post(':id/home-logistics/:visitId/nurse')
+  @Roles(UserRole.CLINICIAN)
+  async assignHomeNurse(@Req() req:any,@Param('id') id:string,@Param('visitId') visitId:string,@Body() body:Parameters<PatientService['assignHomeNurse']>[3]) {
+    await this.patientService.requireDoctorPatient(req.user.id,id);
+    return this.patientService.assignHomeNurse(id,req.user.id,visitId,body);
+  }
+
+  @Post(':id/regimen/review-new')
+  @Roles(UserRole.CLINICIAN, UserRole.MEDICAL_ADMIN)
+  async reviewNewDraft(
+    @Req() req: any,
+    @Param('id') id: string,
+    @Body()
+    draft: Parameters<typeof screenDraft>[5] & {
+      genericName: string;
+      brandName?: string;
+      strength: string;
+      route: string;
+    },
+  ) {
+    if (req.user.role === UserRole.CLINICIAN) await this.patientService.requireDoctorPatient(req.user.id, id);
+    const chart = await this.patientService.medicationNewReview(id, draft.genericName, draft.brandName);
+    const candidate = {
+      id: 'draft-new',
+      genericName: draft.genericName,
+      strength: draft.strength || '',
+      route: draft.route || 'Subcutaneous',
+    };
+    return {
+      ...chart,
+      screen: await screenDraft(req.user.id, id, candidate, chart.activeRegimen, chart.allergyRecords, draft),
+    };
+  }
+
+  @Post(':id/regimen/:medicationId/review')
+  @Roles(UserRole.CLINICIAN,UserRole.MEDICAL_ADMIN)
+  async reviewDraft(@Req() req:any,@Param('id') id:string,@Param('medicationId') medicationId:string,@Body() draft:Parameters<typeof screenDraft>[5]) {
+    if(req.user.role==='CLINICIAN') await this.patientService.requireDoctorPatient(req.user.id,id);
+    const chart=await this.patientService.medicationReview(id,medicationId);
+    const drug=chart.activeRegimen.find(m=>m.id===medicationId)!;
+    return {...chart,screen:await screenDraft(req.user.id,id,drug,chart.activeRegimen,chart.allergyRecords,draft)};
+  }
+
+  @Get(':id/regimen/:medicationId/review')
+  @Roles(UserRole.CLINICIAN,UserRole.MEDICAL_ADMIN)
+  async medicationReview(@Req() req:any,@Param('id') id:string,@Param('medicationId') medicationId:string) {
+    if(req.user.role==='CLINICIAN') await this.patientService.requireDoctorPatient(req.user.id,id);
+    return this.patientService.medicationReview(id,medicationId);
+  }
+
+  @Get(':id/regimen')
+  @Roles(UserRole.CLINICIAN,UserRole.MEDICAL_ADMIN)
+  async chartRegimen(@Req() req:any,@Param('id') id:string) {
+    if (req.user.role === UserRole.CLINICIAN) await this.patientService.requireDoctorPatient(req.user.id,id);
+    return this.patientService.chartRegimen(id);
+  }
+
+  @Get(':id/labs')
+  @Roles(UserRole.CLINICIAN,UserRole.MEDICAL_ADMIN)
+  async chartLabs(@Req() req:any,@Param('id') id:string) {
+    if (req.user.role === UserRole.CLINICIAN) await this.patientService.requireDoctorPatient(req.user.id,id);
+    return this.patientService.chartLabs(id);
+  }
+
+  @Get(':id/document-requests')
+  @Roles(UserRole.CLINICIAN)
+  async chartDocumentRequests(@Req() req:any,@Param('id') id:string) {
+    await this.patientService.requireDoctorPatient(req.user.id,id);
+    return this.patientService.chartDocumentRequests(id,req.user.id);
+  }
+
+  @Get(':id/task-history')
+  @Roles(UserRole.CLINICIAN,UserRole.MEDICAL_ADMIN)
+  async taskHistory(@Req() req:any,@Param('id') id:string) {
+    if(req.user.role===UserRole.CLINICIAN) await this.patientService.requireDoctorPatient(req.user.id,id);
+    return this.patientService.taskHistory(id);
+  }
+
+  @Get(':id/visit-comparison')
+  @Roles(UserRole.CLINICIAN,UserRole.MEDICAL_ADMIN)
+  async visitComparison(@Req() req:any,@Param('id') id:string) {
+    if(req.user.role===UserRole.CLINICIAN) await this.patientService.requireDoctorPatient(req.user.id,id);
+    return this.patientService.visitComparison(id);
   }
 
   @Get(':id/vitals')
@@ -256,10 +373,19 @@ export class PatientController {
     UserRole.SUPER_ADMIN,
   )
   async getPatientVitals(
-    @Param('id') id: string,
-    @Query('limit') limit?: string
+    @Req() req: any, @Param('id') id: string,
+    @Query('limit') limit?: string, @Query('latest') latest?: string
   ) {
+    if (req.user.role === UserRole.CLINICIAN) await this.patientService.requireDoctorPatient(req.user.id, id);
+    if (latest === 'true') return this.patientService.latestVitalsByType(id);
     return this.patientService.getPatientVitals(id, limit ? parseInt(limit, 10) : 50);
+  }
+
+  @Post(':id/messages/resolve')
+  @Roles(UserRole.CLINICIAN)
+  async resolveThread(@Req() req:any,@Param('id') id:string,@Body() data:{channel:string;lastMessageId:string}) {
+    await this.patientService.requireDoctorPatient(req.user.id,id);
+    return this.patientService.resolveThread(id,data.channel,data.lastMessageId);
   }
 
   @Get(':id/messages')
@@ -272,10 +398,11 @@ export class PatientController {
     UserRole.SUPER_ADMIN,
   )
   async getPatientMessages(
-    @Param('id') id: string,
+    @Req() req: any, @Param('id') id: string,
     @Query('channel') channel?: string,
   ) {
-    return this.patientService.getMessages(id, channel);
+    if (req.user.role === UserRole.CLINICIAN) await this.patientService.requireDoctorPatient(req.user.id, id);
+    return this.patientService.getMessages(id, channel,true);
   }
 
   @Post(':id/messages')
@@ -294,7 +421,8 @@ export class PatientController {
     @Body('channel') channel?: string,
     @Body('senderRole') senderRole?: string,
   ) {
-    const role = senderRole || (req.user?.role === 'COACH' ? 'COACH' : 'DOCTOR');
-    return this.patientService.sendMessage(id, role, content, channel);
+    const role = req.user.role === 'CLINICIAN' ? 'DOCTOR' : req.user.role;
+    if (req.user.role === UserRole.CLINICIAN) await this.patientService.requireDoctorPatient(req.user.id, id);
+    return this.patientService.sendMessage(id, role, content, channel, req.user.id);
   }
 }

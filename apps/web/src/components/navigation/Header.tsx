@@ -71,13 +71,21 @@ export function Header({ activeRoute }: HeaderProps = {}) {
         {/* Right Navigation: Login / Sign Up Actions */}
         <div className="flex items-center gap-3 sm:gap-4">
           {currentUser ? (
-            <Link
-              href="/login"
-              className="inline-flex items-center gap-2 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-full text-xs font-semibold bg-[#29AC7A]/15 border border-[#29AC7A]/35 text-[#9EC490] hover:bg-[#29AC7A]/25 transition-all"
-            >
-              <span className="w-2 h-2 rounded-full bg-[#29AC7A] animate-pulse" />
-              <span>{currentUser.profile?.firstName || 'Patient Portal'}</span>
-            </Link>
+            <>
+              <Link
+                href="/orders"
+                className="text-xs sm:text-sm font-medium tracking-wide text-[#FAF8F5]/80 hover:text-white transition-colors px-3 py-2 rounded-full hover:bg-white/[0.06]"
+              >
+                Orders
+              </Link>
+              <Link
+                href="/care"
+                className="inline-flex items-center gap-2 px-3.5 py-1.5 sm:px-4 sm:py-2 rounded-full text-xs font-semibold bg-[#29AC7A]/15 border border-[#29AC7A]/35 text-[#9EC490] hover:bg-[#29AC7A]/25 transition-all"
+              >
+                <span className="w-2 h-2 rounded-full bg-[#29AC7A] animate-pulse" />
+                <span>{currentUser.profile?.firstName || 'My Care'}</span>
+              </Link>
+            </>
           ) : (
             <Link
               href="/login"

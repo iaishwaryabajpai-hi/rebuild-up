@@ -1,0 +1,30 @@
+.wi-inbox,.wi-chat { border: 1px solid var(--wp-line); border-radius: 14px; background: #fff; overflow: hidden; }
+.wi-toolbar,.wi-chat-header,.wi-compose { padding: 15px 18px; }
+.wi-toolbar .wp-search { margin: 0 0 12px; max-width: 480px; }
+.wi-filters { display: flex; flex-wrap: wrap; gap: 7px; }
+.wi-filters button { border-radius: 20px; }
+.wp .wi-item { display: grid; grid-template-columns: 38px minmax(0, 1fr) auto 16px; gap: 13px; align-items: center; padding: 13px 18px; border-top: 1px solid var(--wp-line); }
+.wi-item:hover { background: #f6f5fb; }
+.wi-icon { width: 38px; height: 38px; display: grid; place-items: center; border-radius: 12px; background: #eeecf9; color: var(--wp-green); }
+.wi-item-copy,.wi-meta { display: grid; gap: 3px; overflow-wrap: anywhere; }
+.wi-item-copy small,.wi-meta,.wi-chat-header span { color: var(--wp-muted); font-size: 12px; }
+.wi-meta { text-align: right; }
+.wi-inbox > .wp-empty { padding: 15px 18px; }
+.wi-chat-header { display: flex; align-items: center; gap: 11px; border-bottom: 1px solid var(--wp-line); }
+.wi-chat-header h2 { margin: 0; }
+.wi-chat-header a { margin-left: auto; display: flex; gap: 5px; align-items: center; color: var(--wp-green); font-weight: 650; }
+.wi-chat > .wi-filters { padding: 10px 18px; }
+.wi-transcript { padding: 16px 18px; min-height: 260px; max-height: min(54vh, 620px); display: flex; flex-direction: column; gap: 14px; background: #f8f8fc; overflow-y: auto; }
+.wi-bubble { flex: none; align-self: flex-start; max-width: min(78%, 540px); border: 1px solid #e2e2ed; border-radius: 14px 14px 14px 4px; background: #fff; padding: 9px 13px; overflow-wrap: anywhere; }
+.wi-bubble-staff { align-self: flex-end; border-radius: 14px 14px 4px 14px; border-color: #ded9f3; background: #ece8fa; }
+.wi-bubble p { margin: 3px 0; white-space: pre-wrap; }
+.wi-bubble span,.wi-bubble time { color: var(--wp-muted); font-size: 11px; }
+.wi-bubble span { text-transform: capitalize; font-weight: 650; }
+.wi-compose { display: flex; gap: 10px; align-items: center; border-top: 1px solid var(--wp-line); }
+.wi-compose textarea { resize: vertical; flex: 1; min-width: 0; border: 1px solid var(--wp-line); border-radius: 11px; padding: 10px; background: #fff; color: var(--wp-ink); font: inherit; }
+@media (max-width: 550px) {
+  .wp .wi-item { padding-inline: 11px; grid-template-columns: 32px minmax(0, 1fr) minmax(58px, 31%); gap: 8px; }
+  .wi-item > svg { display: none; }
+  .wi-item .wi-icon { width: 32px; height: 32px; }
+  .wi-bubble { max-width: 88%; }
+}

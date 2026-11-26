@@ -1,3 +1,4 @@
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { MedicationService } from '../../src/modules/medication/medication.service';
 import { CarePlanService } from '../../src/modules/care-plan/care-plan.service';
 import { VisitService } from '../../src/modules/visit/visit.service';
@@ -176,6 +177,59 @@ describe('Rebuild Up — Clinical Invariants Verification', () => {
           }),
         }),
       );
+    });
+  });
+
+  describe('Doctor Isolation & New Medication Validation', () => {
+    it('blocks a clinician from prescribing to an unassigned patient and rejects non-positive doses', async () => {
+      mockPrisma = {
+        careRequest: { findMany: jest.fn().mockResolvedValue([]) },
+        carePlan: { findMany: jest.fn().mockResolvedValue([]) },
+        user: { findMany: jest.fn().mockResolvedValue([]) },
+        medication: { create: jest.fn() },
+      };
+
+      const medService = new MedicationService(mockPrisma as PrismaService, mockAudit as AuditService);
+
+      await expect(
+        medService.prescribeMedication(
+          'doctor-01',
+          {
+            patientId: 'unassigned-patient',
+            genericName: 'Semaglutide',
+            formulation: 'Pen',
+            route: 'Subcutaneous',
+            strength: '0.25 mg',
+            sigText: 'Inject once weekly',
+            doseValue: 0.25,
+            doseUnit: 'mg',
+            frequency: 'ONCE_WEEKLY',
+            startDate: '2026-11-26',
+            instructionsSource: 'CLINICIAN',
+          },
+          'CLINICIAN',
+        ),
+      ).rejects.toThrow(NotFoundException);
+
+      await expect(
+        medService.prescribeMedication(
+          'doctor-01',
+          {
+            patientId: 'patient-01',
+            genericName: 'Semaglutide',
+            formulation: 'Pen',
+            route: 'Subcutaneous',
+            strength: '0.25 mg',
+            sigText: 'Inject once weekly',
+            doseValue: 0,
+            doseUnit: 'mg',
+            frequency: 'ONCE_WEEKLY',
+            startDate: '2026-11-26',
+            instructionsSource: 'CLINICIAN',
+          },
+          'MEDICAL_ADMIN',
+        ),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });

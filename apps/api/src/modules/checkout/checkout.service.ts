@@ -1,8 +1,7 @@
-import { Injectable, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, BadRequestException, ServiceUnavailableException } from '@nestjs/common';
 import {
   OrderStatus,
   PaymentStatus,
-  UserRole,
   OnboardingStage,
   AppointmentMode,
   AppointmentStatus,
@@ -12,7 +11,7 @@ import {
   VisitStatus,
   FormTemplateStatus,
 } from '@prisma/client';
-import * as bcrypt from 'bcryptjs';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { PlaceOrderDto, BookSlotDto } from './checkout.dto';
 
@@ -22,67 +21,175 @@ export class CheckoutService {
 
   constructor(private readonly prisma: PrismaService) {}
 
+  async verifyPayment(dto: Pick<PlaceOrderDto, 'planId' | 'amount' | 'paymentData'>) {
+    const plans = new Map([
+      ['core', 11499], ['starter', 11499], ['premium', 15999],
+      ['metabolic3m', 15999], ['max', 52999], ['pouch', 3674],
+    ]);
+    const price = plans.get(dto.planId);
+    const { orderId, paymentId, signature } = dto.paymentData ?? {};
+    const key = process.env.RAZORPAY_KEY_ID || process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID;
+    const secret = process.env.RAZORPAY_KEY_SECRET;
+    if (!key || !secret) {
+      throw new ServiceUnavailableException('Payment verification is unavailable.');
+    }
+    if (!price || dto.amount !== price || !/^order_[a-zA-Z0-9]+$/.test(orderId ?? '') ||
+        !/^pay_[a-zA-Z0-9]+$/.test(paymentId ?? '') || !signature || !/^[a-f0-9]{64}$/.test(signature)) {
+      throw new BadRequestException('Invalid plan or Razorpay payment receipt.');
+    }
+
+    const expected = createHmac('sha256', secret).update(`${orderId}|${paymentId}`).digest();
+    if (!timingSafeEqual(expected, Buffer.from(signature, 'hex'))) {
+      throw new BadRequestException('Invalid Razorpay payment receipt.');
+    }
+
+    const response = await fetch(`https://api.razorpay.com/v1/payments/${paymentId}`, {
+      headers: { Authorization: `Basic ${Buffer.from(`${key}:${secret}`).toString('base64')}` },
+      signal: AbortSignal.timeout(10000),
+    }).catch(() => null);
+    if (!response?.ok) {
+      throw new ServiceUnavailableException('Payment verification is unavailable.');
+    }
+    const payment = await response.json() as {
+      id?: string;
+      order_id?: string;
+      status?: string;
+      currency?: string;
+      amount?: number;
+      amount_refunded?: number;
+    };
+    if (payment.id !== paymentId || payment.order_id !== orderId || payment.status !== 'captured' ||
+        payment.currency !== 'INR' || payment.amount !== price * 100 || payment.amount_refunded !== 0) {
+      throw new BadRequestException('Razorpay has not confirmed the expected payment.');
+    }
+  }
+
+  async prescriptionChoices(id:string,clinicianId:string) {
+    const order=await this.prisma.order.findFirst({where:{id,isPrescriptionOrder:true,status:'CONSULT_COMPLETED',OR:[{consultation:{doctor:{userId:clinicianId}}},{careRequest:{clinicianId}}]},select:{patientId:true}});
+    if(!order?.patientId)throw new NotFoundException('Completed consultation order unavailable.');
+    return this.prisma.medication.findMany({where:{patientId:order.patientId,status:'ACTIVE',prescriberId:clinicianId},
+      select:{genericName:true,strength:true,prescriptions:{orderBy:{version:'desc'},take:1,select:{id:true,sigText:true}}}});
+  }
+
+  async approveOrderPrescription(id:string,clinicianId:string,rxId:string) {
+    if(typeof rxId!=='string')throw new BadRequestException('Choose a signed prescription.');
+    return this.prisma.$transaction(async tx=>{
+      const rx=await tx.prescription.findFirst({where:{id:rxId,prescribedBy:clinicianId,medication:{status:'ACTIVE'}},include:{medication:true}});
+      if(!rx || await tx.prescription.count({where:{medicationId:rx.medicationId,version:{gt:rx.version}}}))throw new BadRequestException('Choose the current signed prescription.');
+      const changed=await tx.order.updateMany({where:{id,isPrescriptionOrder:true,status:'CONSULT_COMPLETED',patientId:rx.medication.patientId,
+        OR:[{consultation:{doctor:{userId:clinicianId}}},{careRequest:{clinicianId}}]},data:{status:'RX_APPROVED',prescriptionId:rxId}});
+      if(!changed.count)throw new BadRequestException('Order unavailable for approval.');
+      await tx.orderEvent.create({data:{orderId:id,fromStatus:'CONSULT_COMPLETED',toStatus:'RX_APPROVED',actorId:clinicianId,actorRole:'CLINICIAN',notes:'Signed prescription linked to order',metadata:{prescriptionId:rxId}}});
+      return {approved:true};
+    },{isolationLevel:'Serializable'});
+  }
+
+  pharmacies() {
+    return this.prisma.pharmacy.findMany({where:{isActive:true},select:{id:true,name:true,city:true},orderBy:{name:'asc'}});
+  }
+
+  routePharmacy(id:string,pharmacyId:string,actor:{id:string;role:string}) {
+    if(typeof pharmacyId!=='string') throw new BadRequestException('Choose a pharmacy.');
+    return this.prisma.$transaction(async tx=>{
+      const pharmacy=await tx.pharmacy.findFirst({where:{id:pharmacyId,isActive:true}});
+      if(!pharmacy) throw new NotFoundException('Pharmacy unavailable.');
+      const changed=await tx.order.updateMany({where:{id,status:'RX_APPROVED',isPrescriptionOrder:true,prescriptionId:{not:null},
+        ...(actor.role==='MEDICAL_ADMIN'?{}:{OR:[{consultation:{doctor:{userId:actor.id}}},{careRequest:{clinicianId:actor.id,submittedAt:{not:null}}}]})},
+        data:{pharmacyId,status:'PHARMACIST_REVIEW'}});
+      if(!changed.count) throw new BadRequestException('Order unavailable or already routed. Refresh the order.');
+      await tx.orderEvent.create({data:{orderId:id,fromStatus:'RX_APPROVED',toStatus:'PHARMACIST_REVIEW',actorId:actor.id,actorRole:actor.role,notes:'Assigned to '+pharmacy.name}});
+      return {routed:true};
+    });
+  }
+
+  async listClinicianOrders(clinicianId: string, canReviewAll: boolean) {
+    const orders = await this.prisma.order.findMany({
+      where: {
+        isPrescriptionOrder: true,
+        ...(canReviewAll ? {} : { OR: [
+          { consultation: { doctor: { userId: clinicianId } } },
+          { careRequest: { clinicianId, submittedAt: { not: null } } },
+        ] }),
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+      select: {
+        id: true,
+        orderNumber: true,
+        prescriptionId:true,pharmacy:{select:{name:true}},
+        status: true,
+        createdAt: true,
+        total: true,
+        currency: true,
+        items: { select: { title: true, quantity: true, sku: true } },
+        patient: { select: {
+          profile: { select: { firstName: true, lastName: true } },
+        } },
+        careRequest: { select: { id: true, clinicianId: true, submittedAt: true, scheduledAt: true, callMethod: true } },
+        consultation: { select: { scheduledAt: true, status: true } },
+        payments: { orderBy: { createdAt: 'desc' }, take: 1, select: { status: true, capturedAt: true, razorpayPaymentId: true, refunds:{select:{id:true,status:true},orderBy:{createdAt:"desc"},take:1} } },
+        events: { orderBy: { createdAt: 'desc' }, take: 10, select: { id: true, toStatus: true, createdAt: true } },
+      },
+    });
+    return orders.map(({ patient, careRequest: request, ...order }) => {
+      const accessible = request?.submittedAt && (canReviewAll || request.clinicianId === clinicianId);
+      return {
+        ...order,
+        patient: patient ? { profile: patient.profile } : null,
+        careRequest: accessible && request ? { id: request.id, scheduledAt: request.scheduledAt, callMethod: request.callMethod } : null,
+      };
+    });
+  }
+
+  async checkReadiness(patientId: string) {
+    const user = await this.prisma.user.findUniqueOrThrow({
+      where: { id: patientId },
+      select: { email: true },
+    });
+    try {
+      await this.prisma.order.findFirst({ select: { id: true } });
+      await this.prisma.payment.findFirst({ select: { id: true } });
+    } catch {
+      throw new ServiceUnavailableException('Order storage is unavailable.');
+    }
+    return user;
+  }
+
   /**
    * Places a real order after payment authorization.
    * Creates or updates Patient User, Profile, Order, OrderItem, Payment, and doctor Alert.
    */
-  async placeOrder(dto: PlaceOrderDto) {
-    this.logger.log(`Processing order for ${dto.email} (${dto.planName})`);
-
-    // 1. Find or create user
-    let user = await this.prisma.user.findUnique({
-      where: { email: dto.email.toLowerCase().trim() },
-      include: { profile: true },
-    });
-
-    const nameParts = dto.fullName.trim().split(' ');
-    const firstName = nameParts[0] || 'Patient';
-    const lastName = nameParts.slice(1).join(' ') || '';
-
-    if (!user) {
-      const defaultPasswordHash = await bcrypt.hash('Password123!', 10);
-      user = await this.prisma.user.create({
-        data: {
-          email: dto.email.toLowerCase().trim(),
-          passwordHash: defaultPasswordHash,
-          role: UserRole.PATIENT,
-          profile: {
-            create: {
-              firstName,
-              lastName,
-              phone: dto.phone,
-              timezone: 'Asia/Kolkata',
-              locale: 'en',
-              onboardingStage: OnboardingStage.BASELINE,
-              heightCm: dto.heightCm ? parseFloat(String(dto.heightCm)) : 175,
-              activityLevel: 'MODERATE',
-            },
-          },
-        },
-        include: { profile: true },
-      });
-      this.logger.log(`Created new patient user: ${user.id} (${user.email})`);
-    } else {
-      // Update existing profile with new details
-      await this.prisma.userProfile.upsert({
-        where: { userId: user.id },
-        update: {
-          firstName,
-          lastName,
-          phone: dto.phone,
-          onboardingStage: OnboardingStage.BASELINE,
-          heightCm: dto.heightCm ? parseFloat(String(dto.heightCm)) : undefined,
-        },
-        create: {
-          userId: user.id,
-          firstName,
-          lastName,
-          phone: dto.phone,
-          onboardingStage: OnboardingStage.BASELINE,
-          heightCm: dto.heightCm ? parseFloat(String(dto.heightCm)) : 175,
-        },
-      });
+  async placeOrder(dto: PlaceOrderDto, patientId: string) {
+    const user = await this.prisma.user.findUnique({ where: { id: patientId } });
+    if (!user || user.email.toLowerCase() !== dto.email.toLowerCase().trim()) {
+      throw new BadRequestException('Use the email address on your patient account.');
     }
+
+    await this.verifyPayment(dto);
+    if (await this.prisma.payment.findUnique({ where: { razorpayPaymentId: dto.paymentData.paymentId } })) {
+      throw new BadRequestException('This payment is already associated with an order.');
+    }
+
+    const [firstName = 'Patient', ...surname] = dto.fullName.trim().split(/\s+/);
+    const lastName = surname.join(' ');
+    await this.prisma.userProfile.upsert({
+      where: { userId: user.id },
+      update: {
+        firstName,
+        lastName,
+        phone: dto.phone,
+        onboardingStage: OnboardingStage.BASELINE,
+        heightCm: dto.heightCm ? parseFloat(String(dto.heightCm)) : undefined,
+      },
+      create: {
+        userId: user.id,
+        firstName,
+        lastName,
+        phone: dto.phone,
+        onboardingStage: OnboardingStage.BASELINE,
+        heightCm: dto.heightCm ? parseFloat(String(dto.heightCm)) : 175,
+      },
+    });
 
     // 2. Fetch default doctor & pharmacy
     const doctor = await this.prisma.doctor.findFirst({
@@ -205,26 +312,25 @@ export class CheckoutService {
           include: { user: { include: { profile: true } } },
         });
 
+    if (!doctor) throw new NotFoundException('No clinician is available for booking.');
+
     const doctorName = doctor
       ? `Dr. ${doctor.user.profile?.firstName || ''} ${doctor.user.profile?.lastName || ''}`.trim()
       : 'Dr. Priya Sharma, MD';
 
     // Generate upcoming dates (today, tomorrow, +2, +3 days)
     const dates = [];
-    const now = new Date();
-    for (let i = 0; i < 4; i++) {
+    const now = new Date(Date.now() + 330 * 60_000);
+    for (let i = 1; i <= 4; i++) {
       const d = new Date(now);
-      d.setDate(now.getDate() + i);
-      const label =
-        i === 0
-          ? 'Today'
-          : i === 1
-          ? 'Tomorrow'
-          : d.toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' });
+      d.setUTCDate(now.getUTCDate() + i);
+      const label = d.toLocaleDateString('en-IN', {
+        weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC',
+      });
       dates.push({
         dateString: d.toISOString().split('T')[0],
         label,
-        formatted: d.toLocaleDateString('en-IN', { weekday: 'long', month: 'long', day: 'numeric' }),
+        formatted: d.toLocaleDateString('en-IN', { weekday: 'long', month: 'long', day: 'numeric', timeZone: 'UTC' }),
       });
     }
 
@@ -253,12 +359,13 @@ export class CheckoutService {
    * Books a doctor consultation slot and nurse visit for an existing order.
    * Updates Order, creates Appointment, creates Visit, and emits Alert.
    */
-  async bookSlot(dto: BookSlotDto) {
+  async bookSlot(dto: BookSlotDto, patientId: string) {
     this.logger.log(`Booking consultation slot for order ${dto.orderId}: ${dto.consultDate} at ${dto.consultTime}`);
 
     // 1. Locate Order
     const order = await this.prisma.order.findFirst({
       where: {
+        patientId,
         OR: [{ id: dto.orderId }, { orderNumber: dto.orderId }],
       },
       include: {
@@ -288,32 +395,22 @@ export class CheckoutService {
       throw new NotFoundException('No active clinician available for assignment');
     }
 
-    // 3. Compute Scheduled At Date
-    const scheduledAt = new Date();
-    if (dto.consultDate.toLowerCase().includes('tomorrow')) {
-      scheduledAt.setDate(scheduledAt.getDate() + 1);
-    } else if (dto.consultDate.includes('-')) {
-      const parts = dto.consultDate.split('-').map(Number);
-      const year = parts[0] || scheduledAt.getFullYear();
-      const month = (parts[1] !== undefined ? parts[1] - 1 : scheduledAt.getMonth());
-      const day = parts[2] || scheduledAt.getDate();
-      scheduledAt.setFullYear(year, month, day);
+    const options = await this.getDoctorSlots(doctor.id);
+    const slot = options.slots.find(({ time }) => time === dto.consultTime);
+    if (!slot || !options.availableDates.some(({ dateString }) => dateString === dto.consultDate)) {
+      throw new BadRequestException('Choose a consultation option from the current schedule.');
     }
-
-    // Parse time (e.g. 04:30 PM or 16:30)
-    let hours = 16;
-    let minutes = 30;
-    if (dto.consultTime) {
-      const match = dto.consultTime.match(/(\d+):(\d+)\s*(AM|PM)?/i);
-      if (match) {
-        hours = parseInt(match[1] || '16', 10);
-        minutes = parseInt(match[2] || '30', 10);
-        const meridian = match[3]?.toUpperCase();
-        if (meridian === 'PM' && hours < 12) hours += 12;
-        if (meridian === 'AM' && hours === 12) hours = 0;
-      }
+    if (order.consultationId || order.status !== OrderStatus.PAID) {
+      throw new BadRequestException('This order cannot be booked again.');
     }
-    scheduledAt.setHours(hours, minutes, 0, 0);
+    const scheduledAt = new Date(`${dto.consultDate}T${slot.id}:00+05:30`);
+    const occupied = await this.prisma.appointment.findFirst({
+      where: { doctorId: doctor.id, scheduledAt, status: AppointmentStatus.BOOKED },
+      select: { id: true },
+    });
+    if (occupied) {
+      throw new BadRequestException('This consultation time is already booked.');
+    }
 
     const videoRoomId = `rbu-meet-${order.orderNumber.toLowerCase()}-${Math.random().toString(36).substring(2, 7)}`;
 
@@ -452,26 +549,20 @@ export class CheckoutService {
   /**
    * Retrieves full details of an order by ID or orderNumber.
    */
-  async getOrder(idOrNumber: string) {
+  async getOrder(idOrNumber: string, patientId: string) {
     const order = await this.prisma.order.findFirst({
       where: {
+        patientId,
         OR: [{ id: idOrNumber }, { orderNumber: idOrNumber }],
       },
-      include: {
+      select: {
+        id: true,
+        orderNumber: true,
+        status: true,
+        total: true,
+        createdAt: true,
         items: true,
-        payments: true,
-        events: { orderBy: { createdAt: 'desc' } },
-        consultation: {
-          include: {
-            doctor: {
-              include: { user: { include: { profile: true } } },
-            },
-          },
-        },
-        nurseVisits: true,
-        patient: {
-          include: { profile: true },
-        },
+        consultation: { select: { status: true, scheduledAt: true } },
       },
     });
 

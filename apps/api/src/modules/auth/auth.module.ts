@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ConfigService } from '@nestjs/config';
+import { DoctorProfileController } from './doctor-profile.controller';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
@@ -21,7 +22,7 @@ import { PatientAccessGuard } from './guards/patient-access.guard';
       }),
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, DoctorProfileController],
   providers: [AuthService, JwtStrategy, RolesGuard, PatientAccessGuard],
   exports: [AuthService, JwtStrategy, RolesGuard, PatientAccessGuard],
 })

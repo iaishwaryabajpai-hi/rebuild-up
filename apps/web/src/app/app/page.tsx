@@ -83,7 +83,7 @@ export default function AppPage() {
 
           {/* CTA Buttons */}
           <div className="flex flex-wrap items-center justify-center gap-4">
-            <Link href="/checkout?plan=starter" className="btn-pill-cream">
+            <Link href="/care?plan=core" className="btn-pill-cream">
               <span>Get Started with Full App Access</span>
               <span className="text-base font-normal">→</span>
             </Link>
@@ -134,7 +134,7 @@ export default function AppPage() {
           </div>
 
           <div className="mt-16 text-center">
-            <Link href="/checkout?plan=starter" className="btn-pill-cream text-base px-9 py-4">
+            <Link href="/care?plan=core" className="btn-pill-cream text-base px-9 py-4">
               <span>Join Rebuild Up & Download App</span>
               <span className="text-lg">→</span>
             </Link>

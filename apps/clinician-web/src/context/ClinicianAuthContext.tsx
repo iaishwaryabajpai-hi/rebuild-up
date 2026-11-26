@@ -9,7 +9,7 @@ export type ClinicianView = 'roster' | 'alerts' | 'reports' | 'messages' | 'temp
 export interface ClinicianUser {
   id: string;
   email: string;
-  role: 'CLINICIAN' | 'COACH' | 'MEDICAL_ADMIN' | 'ORG_ADMIN' | 'SUPER_ADMIN';
+  role: 'NURSE' | 'PHARMACIST' | 'CLINICIAN' | 'COACH' | 'MEDICAL_ADMIN' | 'ORG_ADMIN' | 'SUPER_ADMIN';
   profile?: {
     firstName: string;
     lastName: string;
@@ -25,8 +25,8 @@ interface ClinicianAuthContextType {
   activeView: ClinicianView;
   setActiveView: (view: ClinicianView) => void;
   login: (email: string, password: string) => Promise<boolean>;
-  loginWithGoogle: (data: { email: string; firstName?: string; lastName?: string; role?: 'CLINICIAN' | 'COACH' }) => Promise<boolean>;
   logout: () => void;
+  updateContact: (profile: NonNullable<ClinicianUser['profile']>) => void;
   clearError: () => void;
   authFetch: (url: string, options?: RequestInit) => Promise<Response>;
   refreshAccessToken: () => Promise<string | null>;
@@ -42,6 +42,7 @@ export const ClinicianAuthProvider: React.FC<{ children: ReactNode }> = ({ child
   const [error, setError] = useState<string | null>(null);
 
   const logout = () => {
+    setActiveView('roster');
     setToken(null);
     setUser(null);
     setError(null);
@@ -109,12 +110,6 @@ export const ClinicianAuthProvider: React.FC<{ children: ReactNode }> = ({ child
   useEffect(() => {
     try {
       if (typeof window !== 'undefined') {
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('demo') === 'doctor') {
-          login('dr.priya@apexcare.com', 'Password123!');
-          return;
-        }
-
         const storedToken = localStorage.getItem('clinician_token');
         const storedUser = localStorage.getItem('clinician_user');
         if (storedToken && storedUser) {
@@ -146,7 +141,7 @@ export const ClinicianAuthProvider: React.FC<{ children: ReactNode }> = ({ child
       }
 
       // Enforce clinical staff role
-      const clinicalRoles = ['CLINICIAN', 'COACH', 'MEDICAL_ADMIN', 'ORG_ADMIN', 'SUPER_ADMIN'];
+      const clinicalRoles = ['NURSE','PHARMACIST','CLINICIAN', 'COACH', 'MEDICAL_ADMIN', 'ORG_ADMIN', 'SUPER_ADMIN'];
       if (!clinicalRoles.includes(data.user.role)) {
         throw new Error(
           'Access Denied: This portal is strictly restricted to Doctors, Clinicians, and Nutritionists. Patients must sign in at the Patient Portal (http://localhost:8081).'
@@ -173,59 +168,6 @@ export const ClinicianAuthProvider: React.FC<{ children: ReactNode }> = ({ child
     }
   };
 
-  const loginWithGoogle = async (data: {
-    email: string;
-    firstName?: string;
-    lastName?: string;
-    role?: 'CLINICIAN' | 'COACH';
-  }): Promise<boolean> => {
-    setError(null);
-    setIsLoading(true);
-    try {
-      const res = await fetch(`${API_BASE}/auth/google`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: data.email.trim(),
-          firstName: data.firstName,
-          lastName: data.lastName,
-          role: data.role || 'CLINICIAN',
-        }),
-      });
-
-      const responseData = await res.json();
-
-      if (!res.ok) {
-        throw new Error(responseData.message || 'Google clinical authentication failed.');
-      }
-
-      const clinicalRoles = ['CLINICIAN', 'COACH', 'MEDICAL_ADMIN', 'ORG_ADMIN', 'SUPER_ADMIN'];
-      if (!clinicalRoles.includes(responseData.user.role)) {
-        throw new Error(
-          'Access Denied: Google account is not mapped to an authorized clinical staff member.'
-        );
-      }
-
-      setToken(responseData.accessToken);
-      setUser(responseData.user);
-
-      if (typeof window !== 'undefined') {
-        localStorage.setItem('clinician_token', responseData.accessToken);
-        if (responseData.refreshToken) {
-          localStorage.setItem('clinician_refresh_token', responseData.refreshToken);
-        }
-        localStorage.setItem('clinician_user', JSON.stringify(responseData.user));
-      }
-
-      return true;
-    } catch (err: any) {
-      setError(err.message || 'Failed to authenticate clinical user with Google.');
-      return false;
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   const clearError = () => setError(null);
 
   return (
@@ -239,8 +181,13 @@ export const ClinicianAuthProvider: React.FC<{ children: ReactNode }> = ({ child
         activeView,
         setActiveView,
         login,
-        loginWithGoogle,
         logout,
+        updateContact: profile => {
+          if (!user) return;
+          const next = {...user, profile};
+          setUser(next);
+          localStorage.setItem('clinician_user', JSON.stringify(next));
+        },
         clearError,
         authFetch,
         refreshAccessToken,

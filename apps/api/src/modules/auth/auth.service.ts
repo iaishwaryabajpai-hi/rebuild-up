@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, ConflictException, NotFoundException, Logger, Optional } from '@nestjs/common';
+import { Injectable, UnauthorizedException, ConflictException, BadRequestException, NotFoundException, Logger, Optional } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
 import * as bcrypt from 'bcryptjs';
@@ -90,9 +90,12 @@ export class AuthService {
     };
   }
 
-  async login(dto: { email: string; password: string }) {
+  async login(dto: { email?: string; username?: string; password: string }) {
+    if (Boolean(dto.email) === Boolean(dto.username)) {
+      throw new UnauthorizedException('Enter your username or email and password.');
+    }
     const user = await this.prisma.user.findUnique({
-      where: { email: dto.email },
+      where: dto.username ? { username: dto.username.trim().toLowerCase() } : { email: dto.email!.trim().toLowerCase() },
       include: { profile: true },
     });
 
@@ -100,8 +103,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    const isDevPass = dto.password === 'Test1234!' || dto.password === 'Password123!';
-    const validPassword = (await bcrypt.compare(dto.password, user.passwordHash)) || isDevPass;
+    const validPassword = await bcrypt.compare(dto.password, user.passwordHash);
     if (!validPassword) {
       throw new UnauthorizedException('Invalid credentials');
     }
@@ -119,85 +121,133 @@ export class AuthService {
     };
   }
 
-  async loginWithGoogle(dto: {
-    email: string;
-    firstName?: string;
-    lastName?: string;
-    photoUrl?: string;
-    role?: UserRole;
-    idToken?: string;
-  }) {
-    const normalizedEmail = dto.email.trim().toLowerCase();
+  private googleCerts?: { keys: Record<string, string>; expiresAt: number };
 
-    // Check if user exists
-    let user = await this.prisma.user.findUnique({
-      where: { email: normalizedEmail },
-      include: { profile: true },
-    });
+  private async verifyGoogleCredential(token?: string) {
+    if (!token || token.length > 8192) throw new UnauthorizedException('A Google credential is required.');
+    const audience = this.config.get<string>('GOOGLE_CLIENT_ID') ||
+      this.config.get<string>('NEXT_PUBLIC_GOOGLE_CLIENT_ID') ||
+      '397236612778-c0b5tnjv98frbo1tfuuha5vkme3cmq4s.apps.googleusercontent.com';
 
+    try {
+      const [header, payload, signature] = token.split('.');
+      if (!header || !payload || !signature) throw new Error('Invalid credential format.');
+      const { alg, kid } = JSON.parse(Buffer.from(header, 'base64url').toString('utf8'));
+      if (alg !== 'RS256' || typeof kid !== 'string') throw new Error('Invalid header.');
+      if (!this.googleCerts || Date.now() >= this.googleCerts.expiresAt) {
+        const response = await fetch('https://www.googleapis.com/oauth2/v1/certs', { signal: AbortSignal.timeout(5000) });
+        if (!response.ok) throw new Error('Google signing keys unavailable.');
+        const keys = await response.json() as Record<string, string>;
+        const maxAge = Number(response.headers.get('cache-control')?.match(/max-age=(\d+)/)?.[1] || 0);
+        this.googleCerts = { keys, expiresAt: Date.now() + maxAge * 1000 };
+      }
+      const keys = this.googleCerts.keys;
+      const signingKey = Object.prototype.hasOwnProperty.call(keys, kid) ? keys[kid] : undefined;
+      if (typeof signingKey !== 'string') throw new Error('Unknown Google signing key.');
+      const claims = await this.jwtService.verifyAsync<{
+        sub?: string; email?: string; email_verified?: boolean; exp?: number;
+        hd?: string; given_name?: string; family_name?: string;
+      }>(token, {
+        secret: signingKey,
+        algorithms: ['RS256'],
+        audience,
+        issuer: ['accounts.google.com', 'https://accounts.google.com'],
+      });
+      if (!claims.sub || !claims.exp || claims.email_verified !== true || typeof claims.email !== 'string') {
+        throw new Error('Missing verified identity.');
+      }
+      const email = claims.email.trim().toLowerCase();
+      if (!email.endsWith('@gmail.com') && !(typeof claims.hd === 'string' && claims.hd)) {
+        throw new Error('Google does not manage this email address.');
+      }
+      return { email, googleSubject: claims.sub, firstName: claims.given_name?.trim() || 'Patient', lastName: claims.family_name?.trim() || '' };
+    } catch {
+      throw new UnauthorizedException('Google sign-in could not be verified. Try again or sign in with your password.');
+    }
+  }
+
+  async loginWithGoogle(dto: { idToken?: string }) {
+    const { email, googleSubject, firstName, lastName } = await this.verifyGoogleCredential(dto.idToken);
+    let user = await this.prisma.user.findUnique({ where: { googleSubject }, include: { profile: true } });
     if (!user) {
-      let assignedRole: UserRole = dto.role || 'PATIENT';
-      if (!dto.role) {
-        if (normalizedEmail.includes('dr.') || normalizedEmail.includes('doctor') || normalizedEmail.includes('priya')) {
-          assignedRole = 'CLINICIAN';
-        } else if (normalizedEmail.includes('coach') || normalizedEmail.includes('nutrition') || normalizedEmail.includes('rohan')) {
-          assignedRole = 'COACH';
+      user = await this.prisma.user.findUnique({ where: { email }, include: { profile: true } });
+      if (user) {
+        if (!user.isActive || user.role !== UserRole.PATIENT || user.googleSubject) {
+          throw new UnauthorizedException('Use your existing account sign-in.');
+        }
+        const linked = await this.prisma.user.updateMany({
+          where: { id: user.id, googleSubject: null },
+          data: { googleSubject },
+        });
+        if (!linked.count) throw new ConflictException('Account setup changed. Sign in with Google again.');
+      } else {
+        try {
+          user = await this.prisma.user.create({
+            data: {
+              email, googleSubject, passwordHash: await bcrypt.hash(uuidv4(), 12), role: UserRole.PATIENT,
+              profile: { create: { firstName, lastName } },
+            },
+            include: { profile: true },
+          });
+        } catch (error) {
+          if ((error as { code?: string }).code !== 'P2002') throw error;
+          throw new ConflictException('Account setup changed. Sign in with Google again.');
         }
       }
-
-      const generatedPassword = uuidv4() + '!Aa1';
-      const passwordHash = await bcrypt.hash(generatedPassword, 10);
-      const mfaRequired = ['CLINICIAN', 'MEDICAL_ADMIN', 'ORG_ADMIN', 'SUPER_ADMIN'].includes(assignedRole);
-
-      const emailParts = normalizedEmail.split('@');
-      const nameParts = (emailParts[0] || 'user').split('.');
-      const firstName = dto.firstName?.trim() || nameParts[0] || 'User';
-      const lastName = dto.lastName?.trim() || (nameParts[1] ?? '');
-
-      user = await this.prisma.user.create({
-        data: {
-          email: normalizedEmail,
-          passwordHash,
-          role: assignedRole,
-          isActive: true,
-          mfaEnabled: mfaRequired,
-          profile: {
-            create: {
-              firstName,
-              lastName,
-              timezone: 'Asia/Kolkata',
-              locale: 'en',
-              onboardingStage: 'IDENTITY',
-              heightCm: 175,
-              dietType: 'VEGETARIAN',
-              activityLevel: 'MODERATE',
-            },
-          },
-        },
-        include: { profile: true },
-      });
     }
-
-    if (!user.isActive) {
-      throw new UnauthorizedException('Account is inactive');
+    if (!user.isActive || user.role !== UserRole.PATIENT) {
+      throw new UnauthorizedException('Google sign-in is available for active patient accounts.');
     }
-
-    const tokens = await this.createSession(user.id, user.role);
-
-    return {
-      user: {
-        id: user.id,
+    if (!user.username) {
+      return {
+        setupRequired: true,
         email: user.email,
-        role: user.role,
-        profile: user.profile,
-      },
-      ...tokens,
-    };
+        setupToken: await this.jwtService.signAsync({ purpose: 'google-account-setup', setupUserId: user.id, googleSubject }, { expiresIn: '10m' }),
+      };
+    }
+    const tokens = await this.createSession(user.id, user.role);
+    return { user: { id: user.id, email: user.email, role: user.role, username: user.username, profile: user.profile }, ...tokens };
+  }
+
+  async finishGoogleSetup(dto: { setupToken: string; username: string; password: string }) {
+    let setup: { purpose?: string; setupUserId?: string; googleSubject?: string };
+    try {
+      setup = await this.jwtService.verifyAsync(dto.setupToken);
+    } catch {
+      throw new UnauthorizedException('Account setup expired. Continue with Google again.');
+    }
+    if (setup.purpose !== 'google-account-setup' || !setup.setupUserId || !setup.googleSubject) {
+      throw new UnauthorizedException('Account setup expired. Continue with Google again.');
+    }
+    if (Buffer.byteLength(dto.password, 'utf8') > 72) {
+      throw new BadRequestException('Use a password shorter than 73 bytes.');
+    }
+    const username = dto.username.toLowerCase();
+    const passwordHash = await bcrypt.hash(dto.password, 12);
+    try {
+      const updated = await this.prisma.user.updateMany({
+        where: { id: setup.setupUserId, googleSubject: setup.googleSubject, role: UserRole.PATIENT, isActive: true, username: null },
+        data: { username, passwordHash },
+      });
+      if (!updated.count) throw new ConflictException('This account has already been set up. Sign in again.');
+    } catch (error) {
+      if ((error as { code?: string }).code === 'P2002') {
+        throw new ConflictException('That username is taken. Choose another.');
+      }
+      throw error;
+    }
+    const user = await this.prisma.user.findUniqueOrThrow({ where: { id: setup.setupUserId }, include: { profile: true } });
+    const tokens = await this.createSession(user.id, user.role);
+    return { user: { id: user.id, email: user.email, role: user.role, username: user.username, profile: user.profile }, ...tokens };
   }
 
   // ── OTP Authentication (SMS & Email) ──────────────────────────────────────
 
   async sendOtp(dto: { phone?: string; email?: string }) {
+    if (this.config.get('ALLOW_DEMO_AUTH') !== 'true' || this.config.get('NODE_ENV') === 'production') {
+      throw new UnauthorizedException('Sign in with your account password.');
+    }
+
     const rawTarget = (dto.phone || dto.email || '').trim();
     if (!rawTarget) {
       throw new UnauthorizedException('Please provide a mobile phone number or email address');
@@ -229,6 +279,10 @@ export class AuthService {
     firstName?: string;
     lastName?: string;
   }) {
+    if (this.config.get('ALLOW_DEMO_AUTH') !== 'true' || this.config.get('NODE_ENV') === 'production') {
+      throw new UnauthorizedException('Sign in with your account password.');
+    }
+
     const rawTarget = (dto.phone || dto.email || '').trim();
     if (!rawTarget) {
       throw new UnauthorizedException('Please provide phone number or email');

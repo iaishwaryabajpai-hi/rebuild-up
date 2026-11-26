@@ -34,6 +34,7 @@ export class AlertController {
     UserRole.SUPER_ADMIN,
   )
   async listAlerts(
+    @Req() req: any,
     @Query('patientId') patientId?: string,
     @Query('severity') severity?: AlertSeverity,
     @Query('status') status?: AlertStatus,
@@ -41,6 +42,7 @@ export class AlertController {
     @Query('offset') offset?: string,
   ) {
     return this.alertService.listAlerts({
+      doctorId: req.user.role === UserRole.CLINICIAN ? req.user.id : undefined,
       patientId,
       severity,
       status,
@@ -55,6 +57,12 @@ export class AlertController {
     return this.alertService.createAlert(dto);
   }
 
+  @Patch(':id/snooze')
+  @Roles(UserRole.CLINICIAN,UserRole.MEDICAL_ADMIN)
+  snooze(@Param('id') id:string,@Req() req:any,@Body('hours') hours:number) {
+    return this.alertService.snooze(id,req.user.id,req.user.role,hours);
+  }
+
   @Patch(':id/acknowledge')
   @Roles(
     UserRole.CLINICIAN,
@@ -64,7 +72,7 @@ export class AlertController {
     UserRole.SUPER_ADMIN,
   )
   async acknowledgeAlert(@Param('id') id: string, @Req() req: any) {
-    return this.alertService.acknowledgeAlert(id, req.user.id);
+    return this.alertService.acknowledgeAlert(id, req.user.id, req.user.role);
   }
 
   @Patch(':id/resolve')
@@ -74,6 +82,6 @@ export class AlertController {
     @Req() req: any,
     @Body('resolutionNotes') resolutionNotes?: string,
   ) {
-    return this.alertService.resolveAlert(id, req.user.id, resolutionNotes);
+    return this.alertService.resolveAlert(id, req.user.id, resolutionNotes, req.user.role);
   }
 }

@@ -30,7 +30,7 @@ export function Hero({ onStartProgram }: HeroProps) {
     if (onStartProgram) {
       onStartProgram();
     } else {
-      window.location.href = '/checkout?plan=core';
+      window.location.href = '/care?plan=core';
     }
   };
 
@@ -124,7 +124,7 @@ export function Hero({ onStartProgram }: HeroProps) {
             transition={{ duration: 0.7, delay: 0.45, ease: [0.22, 1, 0.36, 1] }}
           >
             <Link
-              href="/checkout?plan=core"
+              href="/care?plan=core"
               onClick={(e) => {
                 if (onStartProgram) {
                   e.preventDefault();

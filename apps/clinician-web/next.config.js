@@ -35,7 +35,7 @@ const nextConfig = {
           },
           {
             key: 'Permissions-Policy',
-            value: 'camera=(), microphone=(), geolocation=()',
+            value: 'camera=(self "https://*.daily.co"), microphone=(self "https://*.daily.co"), geolocation=()' ,
           },
           {
             key: 'X-XSS-Protection',

@@ -93,7 +93,7 @@ export const CarePlanScreen: React.FC<CarePlanScreenProps> = ({ onClose }) => {
           </View>
 
           <Text style={styles.planName}>
-            {data?.activeCarePlan ? 'Comprehensive Metabolic Care Plan' : 'Awaiting Care Plan Formulation'}
+            {data?.activeCarePlan ? (version?.constraints.find(c => c.type === 'Program')?.description || 'Comprehensive Metabolic Care Plan') : 'Awaiting Care Plan Formulation'}
           </Text>
           <Text style={styles.planSub}>
             Supervised by Dr. Priya Sharma, MD (Apex Metabolic Care)
@@ -151,7 +151,7 @@ export const CarePlanScreen: React.FC<CarePlanScreenProps> = ({ onClose }) => {
 
         {/* Dietary & Lifestyle Constraints */}
         <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Prescribed Dietary & Clinical Rules</Text>
+          <Text style={styles.sectionTitle}>Your prescribed care plan</Text>
           {version?.constraints && version.constraints.length > 0 ? (
             version.constraints.map((c) => (
               <View key={c.id} style={styles.constraintCard}>

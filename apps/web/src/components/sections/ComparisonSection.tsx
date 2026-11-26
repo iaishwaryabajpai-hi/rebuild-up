@@ -330,7 +330,7 @@ export function ComparisonSection() {
           </div>
 
           <Link
-            href="/checkout?plan=core"
+            href="/care?plan=core"
             className="btn-pill-cream shrink-0 w-full md:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 text-sm font-semibold rounded-pill"
           >
             <span>Start Your Assessment</span>

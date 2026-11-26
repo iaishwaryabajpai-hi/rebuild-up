@@ -30,6 +30,8 @@ datasource db {
 model User {
   id            String   @id @default(uuid()) @db.Uuid
   email         String   @unique
+  username      String?  @unique
+  googleSubject String?  @unique @map("google_subject")
   passwordHash  String   @map("password_hash")
   role          UserRole
   isActive      Boolean  @default(true) @map("is_active")
@@ -38,6 +40,9 @@ model User {
   createdAt     DateTime @default(now()) @map("created_at")
   updatedAt     DateTime @updatedAt @map("updated_at")
 
+  careRequest          CareRequest? @relation("careRequestPatient")
+  assignedCareRequests CareRequest[] @relation("careRequestClinician")
+  careRequestMessages  CareRequestMessage[]
   profile              UserProfile?
   sessions             Session[]
   organizationMembers  OrganizationMember[]
@@ -230,7 +235,19 @@ model Goal {
   @@map("goals")
 }
 
+model TaskCompletionDay {
+  trackingId String @map("tracking_id") @db.Uuid
+  clinicDay DateTime @map("clinic_day") @db.Date
+  taskId String @map("task_id") @db.Uuid
+  task Task @relation(fields:[taskId],references:[id])
+  @@id([trackingId,clinicDay])
+  @@map("task_completion_days")
+}
+
 model Task {
+  trackingId String @default(dbgenerated("gen_random_uuid()")) @map("tracking_id") @db.Uuid
+  goalMetric String? @map("goal_metric")
+  completionDays TaskCompletionDay[]
   id                String     @id @default(uuid()) @db.Uuid
   carePlanVersionId String     @map("care_plan_version_id") @db.Uuid
   type              String
@@ -489,6 +506,7 @@ model Visit {
 
   template FormTemplate @relation(fields: [templateId], references: [id])
   answers  VisitAnswer[]
+  draft    VisitDraft?
   notes    VisitNote[]
 
   @@map("visits")
@@ -624,6 +642,7 @@ model Alert {
   title            String
   description      String
   patientActionText String?      @map("patient_action_text")
+  snoozedUntil DateTime? @map("snoozed_until")
   triggeredAt      DateTime      @map("triggered_at")
   acknowledgedBy   String?       @map("acknowledged_by") @db.Uuid
   acknowledgedAt   DateTime?     @map("acknowledged_at")
@@ -865,6 +884,36 @@ model MessageThread {
   @@map("message_threads")
 }
 
+model NursingTask {
+  id String @id @db.Uuid
+  patientId String @map("patient_id") @db.Uuid
+  creatorId String @map("creator_id") @db.Uuid
+  assigneeId String @map("assignee_id") @db.Uuid
+  roomName String? @map("room_name")
+  appointmentAt DateTime? @map("appointment_at")
+  sourceType String @map("source_type")
+  sourceId String @map("source_id") @db.Uuid
+  instructions String
+  status String @default("ASSIGNED")
+  outcome String?
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+  @@index([assigneeId,status])
+  @@index([creatorId,createdAt])
+  @@map("nursing_tasks")
+}
+
+model StaffMessage {
+  id String @id @default(uuid()) @db.Uuid
+  patientId String @map("patient_id") @db.Uuid
+  senderId String @map("sender_id") @db.Uuid
+  senderRole String @map("sender_role")
+  content String
+  createdAt DateTime @default(now()) @map("created_at")
+  @@index([patientId, createdAt])
+  @@map("staff_messages")
+}
+
 model Message {
   id         String   @id @default(uuid()) @db.Uuid
   threadId   String   @map("thread_id") @db.Uuid
@@ -964,6 +1013,19 @@ model Document {
   createdAt    DateTime @default(now()) @map("created_at")
 
   @@map("documents")
+}
+
+model LabRequisition {
+  id String @id @db.Uuid
+  patientId String @map("patient_id") @db.Uuid
+  clinicianId String @map("clinician_id") @db.Uuid
+  testName String @map("test_name")
+  clinicalReason String @map("clinical_reason")
+  remoteId String? @map("remote_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  sentAt DateTime? @map("sent_at")
+  @@index([patientId,createdAt])
+  @@map("lab_requisitions")
 }
 
 model Lab {
@@ -1410,6 +1472,8 @@ model Order {
   isPrescriptionOrder Boolean        @default(false) @map("is_prescription_order")
   prescriptionId      String?        @map("prescription_id") @db.Uuid
   prescription        Prescription?  @relation(fields: [prescriptionId], references: [id])
+  careRequestId       String?        @unique @map("care_request_id") @db.Uuid
+  careRequest         CareRequest?   @relation(fields: [careRequestId], references: [id], onDelete: SetNull)
   consultationId      String?        @map("consultation_id") @db.Uuid
   consultation        Appointment?   @relation(fields: [consultationId], references: [id])
   pharmacyId          String?        @map("pharmacy_id") @db.Uuid
@@ -1933,6 +1997,8 @@ enum PaymentStatus {
 }
 
 enum RefundStatus {
+  REQUESTED
+  PROCESSING
   INITIATED
   PROCESSED
   FAILED
@@ -1959,6 +2025,7 @@ enum SubscriptionCycleStatus {
 }
 
 enum AppointmentMode {
+  PHONE
   VIDEO
   IN_CLINIC
   HOME_VISIT
@@ -2001,4 +2068,80 @@ enum TicketStatus {
   IN_PROGRESS
   RESOLVED
   CLOSED
+}
+
+model CareRequest {
+  id           String   @id @default(uuid()) @db.Uuid
+  patientId    String   @unique @map("patient_id") @db.Uuid
+  clinicianId  String?  @map("clinician_id") @db.Uuid
+  basic        Json
+  plan         String?
+  intake       Json?
+  submittedAt  DateTime? @map("submitted_at")
+  scheduledAt  DateTime? @map("scheduled_at")
+  callRequestedAt DateTime? @map("call_requested_at")
+  callPreferredAt DateTime? @map("call_preferred_at")
+  preparationDone String[] @default([]) @map("preparation_done")
+  callMethod String? @map("call_method")
+  callJoinUrl String? @map("call_join_url")
+  dailyRoom String? @map("daily_room")
+  remindEmail Boolean @default(false) @map("remind_email")
+  remindSms Boolean @default(false) @map("remind_sms")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  patient   User @relation("careRequestPatient", fields: [patientId], references: [id], onDelete: Cascade)
+  clinician User? @relation("careRequestClinician", fields: [clinicianId], references: [id], onDelete: SetNull)
+  messages  CareRequestMessage[]
+  attachments CareAttachment[]
+  order Order?
+
+  @@index([clinicianId, submittedAt])
+  @@map("care_requests")
+}
+
+model CareRequestMessage {
+  id        String   @id @default(uuid()) @db.Uuid
+  requestId String   @map("request_id") @db.Uuid
+  authorId  String   @map("author_id") @db.Uuid
+  text      String
+  channel   CareChatChannel @default(DOCTOR)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  request CareRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  author  User @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, createdAt])
+  @@index([requestId, channel, createdAt])
+  @@map("care_request_messages")
+}
+
+enum CareChatChannel {
+  DOCTOR
+  CARE_TEAM
+}
+
+model CareAttachment {
+  id          String @id @default(uuid()) @db.Uuid
+  requestId   String @map("request_id") @db.Uuid
+  filename    String
+  mimeType    String @map("mime_type")
+  sizeBytes   Int @map("size_bytes")
+  encrypted   Bytes
+  iv          Bytes
+  tag         Bytes
+  createdAt   DateTime @default(now()) @map("created_at")
+  reviewedAt  DateTime? @map("reviewed_at")
+  request     CareRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+
+  @@index([requestId, createdAt])
+  @@map("care_attachments")
+}
+
+model VisitDraft {
+  visitId String @id @map("visit_id") @db.Uuid
+  revision Int @default(1)
+  fields Json
+  visit Visit @relation(fields: [visitId], references: [id], onDelete: Cascade)
+  @@map("visit_drafts")
 }

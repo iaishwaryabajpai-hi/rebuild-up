@@ -669,8 +669,20 @@ class ApiClient {
     return this.post(`/visits/${visitId}/nurse-confirm-done`, { site });
   }
 
-  async approveMyPlan(dto?: { drug?: string; dose?: string }): Promise<any> {
-    return this.post('/patients/me/approve-plan', dto || {});
+  async patientConsultation() {
+    return this.get<{request:null|{id:string;callMethod:string|null;dailyRoom:string|null;callJoinUrl:string|null;scheduledAt:string|null;clinician:{profile:{firstName:string;lastName:string}|null}|null}}>('/care-requests/me');
+  }
+
+  myShipments() {
+    return this.get<{id:string;awbNumber:string|null;status:string;events:{id:string;timestamp:string;tempCelsius:number}[]}[]>('/patients/me/shipments');
+  }
+
+  async consultationJoinUrl() {
+    const {request}=await this.patientConsultation();
+    if(!request?.scheduledAt || request.callMethod!=='video')throw new Error('No video appointment is scheduled.');
+    const url=request.dailyRoom ? (await this.post<{url:string}>('/care-operations/'+request.id+'/video',{})).url : request.callJoinUrl;
+    if(!url || !url.startsWith('https://'))throw new Error('Your care team has not provided a meeting link yet.');
+    return url;
   }
 
   async cancelVisit(visitId: string): Promise<any> {

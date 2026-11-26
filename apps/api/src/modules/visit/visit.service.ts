@@ -11,12 +11,22 @@ import {
   QuestionType,
   VisitAnswerSource,
   VisitStatus,
+  VitalType,
   UserRole,
 } from '@prisma/client';
 import { v4 as uuidv4 } from 'uuid';
 import { PrismaService } from '../../common/prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { SyncEngineService } from '../sync/sync-engine.service';
+
+const visitUnits: Record<VitalType,string> = {
+  WEIGHT:'kg', HEIGHT:'cm', WAIST_CIRCUMFERENCE:'cm', HEART_RATE:'bpm',
+  BLOOD_PRESSURE_SYSTOLIC:'mmHg', BLOOD_PRESSURE_DIASTOLIC:'mmHg', STEPS:'steps',
+};
+const directives = ['Program','Diet plan','Workout plan','Monitoring','Follow-up'];
+const targetUnits: Record<string,string> = {'Daily calories (kcal)':'kcal','Daily protein (g)':'g','Daily steps':'steps'};
+const careKeys = ['Eligibility', ...directives, ...Object.keys(targetUnits)];
+const draftKeys = ['Brief','Symptoms and tolerance','Measurements','Notes','Subjective','Objective','Assessment','Plan','Instructions','Patient summary', ...careKeys, ...Object.keys(visitUnits)];
 
 export interface CreateTemplateDto {
   name: string;
@@ -246,6 +256,8 @@ export class VisitService {
     if (role === 'PATIENT') {
       where.patientId = userId;
     }
+    if (role === 'NURSE') where.id={in:(await this.prisma.nursingTask.findMany({where:{assigneeId:userId,sourceType:'HOME_VISIT',status:{in:['ASSIGNED','ACCEPTED']}},select:{sourceId:true}})).map(t=>t.sourceId)};
+    if (role === 'CLINICIAN') where.clinicianId = userId;
     if (status) {
       where.status = status;
     }
@@ -255,7 +267,7 @@ export class VisitService {
         template: true,
         notes: {
           orderBy: { createdAt: 'desc' },
-          take: 5,
+
         },
       },
       orderBy: { startedAt: 'asc' },
@@ -264,17 +276,26 @@ export class VisitService {
     const patientIds = Array.from(new Set(visits.map((v) => v.patientId)));
     const clinicianIds = Array.from(new Set(visits.map((v) => v.clinicianId)));
 
-    const users = await this.prisma.user.findMany({
-      where: { id: { in: [...patientIds, ...clinicianIds] } },
-      include: { profile: true },
-    });
-    const userMap = new Map(users.map((u) => [u.id, u]));
+    const appointmentIds = visits.flatMap(v=>v.appointmentId ? [v.appointmentId] : []);
+    const [users,appointments] = await Promise.all([
+      this.prisma.user.findMany({where:{id:{in:[...patientIds,...clinicianIds]}},select:{id:true,email:true,profile:true}}),
+      this.prisma.appointment.findMany({where:{id:{in:appointmentIds}},select:{id:true,patientId:true,scheduledAt:true,mode:true,videoRoomId:true}}),
+    ]);
+    const userMap = new Map(users.map(u=>[u.id,u]));
+    const appointmentMap = new Map(appointments.map(a=>[a.id,a]));
 
-    return visits.map((v) => ({
+    return visits.map((v) => {
+      const matched = v.appointmentId ? appointmentMap.get(v.appointmentId) : undefined;
+      const appointment = matched?.patientId === v.patientId ? matched : undefined;
+      return {
       ...v,
+      scheduledAt:appointment?.scheduledAt || v.startedAt,
+      visitType:v.notes.some(note=>note.noteType==='INJECTION_DISPATCH') ? 'Home injection visit' : appointment?.mode || v.template.name,
+      meetingLink:appointment?.videoRoomId?.startsWith('https://') ? appointment.videoRoomId : null,
       patient: userMap.get(v.patientId) || null,
       clinician: userMap.get(v.clinicianId) || null,
-    }));
+    };
+    });
   }
 
   async scheduleVisit(actorId: string, actorRole: string, dto: {
@@ -288,10 +309,11 @@ export class VisitService {
     const patientId = actorRole === 'PATIENT' ? actorId : (dto.patientId || actorId);
     let clinicianId = actorRole !== 'PATIENT' ? actorId : '';
     if (!clinicianId) {
-      const clinician = await this.prisma.user.findFirst({
-        where: { role: UserRole.CLINICIAN },
-      });
-      clinicianId = clinician?.id || actorId;
+      const request=await this.prisma.careRequest.findUnique({where:{patientId},select:{clinicianId:true}});
+      const plan=request?null:await this.prisma.carePlan.findFirst({where:{patientId,creator:{role:'CLINICIAN',isActive:true}},orderBy:{updatedAt:'desc'},select:{createdBy:true}});
+      const assigned=request?.clinicianId || plan?.createdBy;
+      if(!assigned)throw new BadRequestException('Your care team must assign a doctor before scheduling a home visit.');
+      clinicianId=assigned;
     }
 
     const template = (await this.prisma.formTemplate.findFirst({
@@ -305,14 +327,16 @@ export class VisitService {
       throw new BadRequestException('No visit template available');
     }
 
+    const templateVersion=template.versions[0].versionNumber;
     const scheduledDate = dto.date ? new Date(dto.date) : new Date(Date.now() + 86400000 * 3);
 
-    const visit = await this.prisma.visit.create({
+    return this.prisma.$transaction(async tx=>{
+    const visit = await tx.visit.create({
       data: {
         patientId,
         clinicianId,
         templateId: template.id,
-        templateVersion: template.versions[0].versionNumber,
+        templateVersion,
         status: VisitStatus.SCHEDULED,
         idempotencyKey: `sched-visit-${patientId}-${Date.now()}`,
         startedAt: scheduledDate,
@@ -325,45 +349,15 @@ export class VisitService {
     const isInjectionVisit = dto.type === 'INJECTION_NURSE_VISIT' || dto.notes?.includes('Nurse') || dto.notes?.includes('Injection');
 
     if (isInjectionVisit) {
-      const nursePool = [
-        {
-          name: 'Nurse Priya K.',
-          role: 'BLS Certified • Senior Metabolic Technician',
-          avatar: 'https://images.unsplash.com/photo-1594824813567-7427a1516f1a?w=300&auto=format&fit=crop',
-          carrierId: 'BOX-4029-BLR',
-          hub: 'Apex Central Cold Depot',
-        },
-      ];
-      const defaultNurse = {
-        name: 'Nurse Priya K.',
-        role: 'BLS Certified • Senior Metabolic Technician',
-        avatar: 'https://images.unsplash.com/photo-1594824813567-7427a1516f1a?w=300&auto=format&fit=crop',
-        carrierId: 'BOX-4029-BLR',
-        hub: 'Apex Central Cold Depot',
-      };
-      const selectedNurse = nursePool[0] || defaultNurse;
-
       const dispatchPayload = {
-        type: 'INJECTION_NURSE_VISIT',
-        nurseName: selectedNurse.name,
-        nurseRole: selectedNurse.role,
-        nurseAvatar: selectedNurse.avatar,
-        hub: selectedNurse.hub,
-        timeSlot: dto.timeSlot || 'Morning (09:30 AM)',
-        targetSite: (dto as any).targetSite || 'THIGH_RIGHT',
-        coldChain: {
-          carrierId: selectedNurse.carrierId,
-          tempC: 4.1,
-          status: 'Cold-Chain Route Verified (2°C–8°C)',
-          loggerScanned: true,
-        },
-        dispatchStatus: (dto as any).dispatchStatus || 'REQUESTED',
+        type:'INJECTION_NURSE_VISIT',timeSlot:dto.timeSlot || null,targetSite:dto.targetSite || null,
+        dispatchStatus:'REQUESTED',
         patientConfirmedDone: false,
         nurseConfirmedDone: false,
         rawNotes: dto.notes || '',
       };
 
-      await this.prisma.visitNote.create({
+      await tx.visitNote.create({
         data: {
           visitId: visit.id,
           authorId: actorId,
@@ -372,7 +366,7 @@ export class VisitService {
         },
       });
     } else if (dto.notes) {
-      await this.prisma.visitNote.create({
+      await tx.visitNote.create({
         data: {
           visitId: visit.id,
           authorId: actorId,
@@ -385,180 +379,49 @@ export class VisitService {
     return {
       success: true,
       visit,
-      message: isInjectionVisit ? 'At-home clinical nurse injection visit confirmed and dispatched' : 'Visit scheduled successfully',
+      message: isInjectionVisit ? 'Home visit request recorded' : 'Visit scheduled successfully',
     };
+    });
   }
 
-  async administerInjection(visitId: string, actorId: string, site?: string) {
-    const visit = await this.prisma.visit.findUnique({
-      where: { id: visitId },
-      include: { notes: true },
-    });
-    if (!visit) {
-      throw new NotFoundException('Visit not found');
-    }
-
-    // Mark visit completed
-    const updatedVisit = await this.prisma.visit.update({
-      where: { id: visitId },
-      data: {
-        status: VisitStatus.COMPLETED,
-        completedAt: new Date(),
-      },
-    });
-
-    // Find patient active prescription
-    const activePrescription = await this.prisma.prescription.findFirst({
-      where: {
-        medication: { patientId: visit.patientId },
-      },
-      orderBy: { createdAt: 'desc' },
-      include: { medication: true },
-    });
-
-    if (activePrescription) {
-      await this.prisma.medicationEvent.create({
-        data: {
-          prescriptionId: activePrescription.id,
-          scheduledAt: visit.startedAt || new Date(),
-          occurredAt: new Date(),
-          status: 'TAKEN',
-          reportedDoseValue: activePrescription.doseValue,
-          reportedDoseUnit: activePrescription.doseUnit,
-          source: 'CLINICIAN_ENTERED',
-          idempotencyKey: `inj-event-${visitId}-${Date.now()}`,
-        },
-      });
-    }
-
-    // Log completion note
-    await this.prisma.visitNote.create({
-      data: {
-        visitId,
-        authorId: actorId,
-        noteType: 'ADMINISTRATION_VERIFICATION',
-        content: JSON.stringify({
-          status: 'ADMINISTERED',
-          administeredAt: new Date().toISOString(),
-          targetSite: site || 'THIGH_RIGHT',
-          coldChainVerified: true,
-          tempValidated: 4.1,
-          dose: activePrescription ? `${activePrescription.doseValue} ${activePrescription.doseUnit}` : '0.5 mg',
-          medication: activePrescription?.medication?.genericName || 'Semaglutide',
-        }),
-      },
-    });
-
-    return {
-      success: true,
-      message: 'At-home clinical injection administered and verified in EHR',
-      visit: updatedVisit,
-    };
+  async approveDispatch(id:string, clinicianId:string) {
+    return this.prisma.$transaction(async tx => {
+      const visit = await tx.visit.findFirst({where:{id,clinicianId,status:{in:['SCHEDULED','IN_PROGRESS']}},include:{notes:true}});
+      if (!visit || !visit.notes.some(note=>note.noteType === 'INJECTION_DISPATCH')) throw new NotFoundException('Active dispatch unavailable.');
+      if (!visit.notes.some(note=>note.noteType === 'DISPATCH_APPROVED')) {
+        await tx.visitNote.create({data:{visitId:id,authorId:clinicianId,noteType:'DISPATCH_APPROVED',content:'Dispatch approved by assigned clinician.'}});
+      }
+      return {approved:true};
+    },{isolationLevel:'Serializable'});
   }
 
-  async approveVisitRequest(visitId: string, actorId: string, confirmedSlot?: string) {
-    const visit = await this.prisma.visit.findUnique({
-      where: { id: visitId },
-      include: { notes: true },
+  async confirmVisitDone(id:string,actorId:string,role:'PATIENT'|'NURSE') {
+    return this.prisma.$transaction(async tx=>{
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${id}))`;
+      const visit=await tx.visit.findFirst({where:{id,...(role==='PATIENT'?{patientId:actorId}:{})},include:{notes:true}});
+      if(!visit || !['SCHEDULED','IN_PROGRESS','COMPLETED'].includes(visit.status))throw new NotFoundException('Visit unavailable.');
+      const note=visit.notes.find(n=>n.noteType==='INJECTION_DISPATCH');
+      if(!note || !visit.notes.some(n=>n.noteType==='DISPATCH_APPROVED'))throw new BadRequestException('Approved home visit required.');
+      const task=await tx.nursingTask.findFirst({where:{sourceType:'HOME_VISIT',sourceId:id,patientId:visit.patientId,status:{in:['ACCEPTED','COMPLETED']},...(role==='NURSE'?{assigneeId:actorId}:{})}});
+      if(!task)throw new NotFoundException('Accepted nurse assignment required.');
+      if(role==='NURSE' && !await tx.nurse.findFirst({where:{userId:actorId,isActive:true,isVerified:true}}))throw new NotFoundException('Verified nurse required.');
+      const dispatch=JSON.parse(note.content);
+      const field=role==='PATIENT'?'patientConfirmedDone':'nurseConfirmedDone';
+      if(!dispatch[field]){
+        dispatch[field]=true;
+        dispatch[role==='PATIENT'?'patientConfirmedAt':'nurseConfirmedAt']=new Date().toISOString();
+        await tx.visitNote.update({where:{id:note.id},data:{content:JSON.stringify(dispatch)}});
+        await tx.visitNote.create({data:{visitId:id,authorId:actorId,noteType:'HOME_VISIT_SIGNOFF',content:role+' confirmed visit completion.'}});
+      }
+      const closed=!!dispatch.patientConfirmedDone && !!dispatch.nurseConfirmedDone;
+      if(closed && visit.status!=='COMPLETED')await tx.visit.update({where:{id},data:{status:'COMPLETED',completedAt:new Date()}});
+      return {closed,message:closed?'Both parties confirmed visit completion.':'Your visit confirmation has been recorded.'};
     });
-    if (!visit) throw new NotFoundException('Visit not found');
-
-    const dispatchNote = visit.notes.find((n) => n.noteType === 'INJECTION_DISPATCH');
-    let dispatchPayload: any = {};
-    if (dispatchNote) {
-      try {
-        dispatchPayload = JSON.parse(dispatchNote.content);
-      } catch {}
-    }
-
-    dispatchPayload.dispatchStatus = 'NURSE_APPROVED';
-    if (confirmedSlot) {
-      dispatchPayload.timeSlot = confirmedSlot;
-    }
-
-    if (dispatchNote) {
-      await this.prisma.visitNote.update({
-        where: { id: dispatchNote.id },
-        data: { content: JSON.stringify(dispatchPayload) },
-      });
-    }
-
-    const updated = await this.prisma.visit.update({
-      where: { id: visitId },
-      data: { status: VisitStatus.SCHEDULED },
-    });
-
-    return {
-      success: true,
-      message: 'Nurse visit request approved with confirmed schedule and locked cold-chain route',
-      visit: updated,
-      dispatch: dispatchPayload,
-    };
-  }
-
-  async confirmVisitDone(visitId: string, actorId: string, role: 'PATIENT' | 'NURSE', site?: string) {
-    const visit = await this.prisma.visit.findUnique({
-      where: { id: visitId },
-      include: { notes: true },
-    });
-    if (!visit) throw new NotFoundException('Visit not found');
-
-    const dispatchNote = visit.notes.find((n) => n.noteType === 'INJECTION_DISPATCH');
-    let dispatchPayload: any = {};
-    if (dispatchNote) {
-      try {
-        dispatchPayload = JSON.parse(dispatchNote.content);
-      } catch {}
-    }
-
-    if (role === 'PATIENT') {
-      dispatchPayload.patientConfirmedDone = true;
-      dispatchPayload.patientConfirmedAt = new Date().toISOString();
-    } else {
-      dispatchPayload.nurseConfirmedDone = true;
-      dispatchPayload.nurseConfirmedAt = new Date().toISOString();
-    }
-
-    const bothDone = Boolean(dispatchPayload.patientConfirmedDone && dispatchPayload.nurseConfirmedDone);
-
-    if (dispatchNote) {
-      await this.prisma.visitNote.update({
-        where: { id: dispatchNote.id },
-        data: { content: JSON.stringify(dispatchPayload) },
-      });
-    }
-
-    if (bothDone) {
-      // Both patient and nurse confirmed! Close request and record dose in EHR
-      const adminResult = await this.administerInjection(visitId, actorId, site || dispatchPayload.targetSite);
-      return {
-        success: true,
-        closed: true,
-        message: 'Both patient and nurse confirmed Done! Visit closed and verified into longitudinal EHR.',
-        visit: adminResult.visit,
-        dispatch: dispatchPayload,
-      };
-    } else {
-      // Partial confirmation: waiting for counterpart
-      const waitingFor = role === 'PATIENT' ? 'NURSE' : 'PATIENT';
-      const msg =
-        role === 'PATIENT'
-          ? 'Confirmed by you (1/2). Awaiting visiting nurse sign-off to close visit request.'
-          : 'Verified by nurse (1/2). Awaiting patient doorstep sign-off to close visit request.';
-
-      return {
-        success: true,
-        closed: false,
-        waitingFor,
-        message: msg,
-        dispatch: dispatchPayload,
-      };
-    }
   }
 
   async cancelVisit(visitId: string, actorId: string) {
-    const visit = await this.prisma.visit.findUnique({
-      where: { id: visitId },
+    const visit = await this.prisma.visit.findFirst({
+      where: { id: visitId,OR:[{patientId:actorId},{clinicianId:actorId}],status:'SCHEDULED' },
     });
     if (!visit) {
       throw new NotFoundException('Visit not found');
@@ -763,16 +626,107 @@ export class VisitService {
     });
   }
 
-  async completeVisit(visitId: string, clinicianId: string) {
-    const visit = await this.prisma.visit.findUnique({
-      where: { id: visitId },
+  async readDraft(id: string, clinicianId: string) {
+    const visit = await this.prisma.visit.findFirst({
+      where: { id, clinicianId, notes: { none: { noteType: 'INJECTION_DISPATCH' } }, status: { in: [VisitStatus.SCHEDULED, VisitStatus.IN_PROGRESS] } }, select: { draft: true },
     });
-    if (!visit) {
-      throw new NotFoundException('Visit not found');
-    }
+    if (!visit) throw new NotFoundException('Active visit unavailable.');
+    return visit.draft || { revision: 0, fields: {} };
+  }
 
+  async saveDraft(id: string, clinicianId: string, body: {revision: number; fields: Record<string,string>}) {
+    if (!Number.isInteger(body?.revision) || !body.fields || Array.isArray(body.fields) || typeof body.fields !== 'object' ||
+        Object.entries(body.fields).some(([key, value]) => !draftKeys.includes(key) || typeof value !== 'string' || value.length > 8000)) {
+      throw new BadRequestException('Invalid draft.');
+    }
+    return this.prisma.$transaction(async tx => {
+      const visit = await tx.visit.updateMany({ where: { id, clinicianId, notes: { none: { noteType: 'INJECTION_DISPATCH' } }, status: { in: [VisitStatus.SCHEDULED, VisitStatus.IN_PROGRESS] } }, data: { updatedAt: new Date() } });
+      if (!visit.count) throw new NotFoundException('Active visit unavailable.');
+      const current = await tx.visitDraft.findUnique({ where: { visitId: id } });
+      if ((current?.revision || 0) !== body.revision) throw new ConflictException('Another session saved this draft. Reopen it to review the latest version.');
+      return tx.visitDraft.upsert({ where: { visitId: id }, create: { visitId: id, fields: body.fields }, update: { fields: body.fields, revision: { increment: 1 } } });
+    });
+  }
+
+  async sign(id: string, clinicianId: string, body: {revision?: number; patientId: string; notes: string; summary: string; care?: Record<string,string>; vitals?: Record<string,number>}) {
+    if (typeof body?.patientId !== 'string' || typeof body.notes !== 'string' || body.notes.length > 81000 ||
+        typeof body.summary !== 'string' || !body.summary.trim() || body.summary.length > 8000) {
+      throw new BadRequestException('Review the notes and patient summary.');
+    }
+    const care = body.care ?? {};
+    const vitals = body.vitals ?? {};
+    if (typeof care !== 'object' || Array.isArray(care) || Object.entries(care).some(([key,value]) =>
+        !careKeys.includes(key) || typeof value !== 'string' || value.length > 8000) ||
+        (care.Eligibility && !['Eligible','Ineligible','Deferred'].includes(care.Eligibility)) ||
+        (care.Eligibility === 'Eligible' ? !['Core','Premium','Max'].includes(care.Program || '') : !!care.Program)) {
+      throw new BadRequestException('Review eligibility and program selection.');
+    }
+    if (typeof vitals !== 'object' || Array.isArray(vitals) || Object.entries(vitals).some(([key,value]) =>
+        !Object.prototype.hasOwnProperty.call(visitUnits,key) || !Number.isFinite(value) || (key === 'STEPS' ? value < 0 || !Number.isInteger(value) : value <= 0))) {
+      throw new BadRequestException('Review measurement values before signing.');
+    }
+    return this.prisma.$transaction(async tx => {
+      const updated = await tx.visit.updateMany({
+        where: { id, clinicianId, patientId: body.patientId, notes: { none: { noteType: 'INJECTION_DISPATCH' } }, status: { in: [VisitStatus.SCHEDULED, VisitStatus.IN_PROGRESS] } },
+        data: { status: VisitStatus.COMPLETED, completedAt: new Date() },
+      });
+      if (!updated.count) throw new ConflictException('Visit unavailable or already signed.');
+      const storedDraft = await tx.visitDraft.findUnique({ where: { visitId: id }, select: { revision: true } });
+      if ((storedDraft?.revision ?? 0) !== (body.revision ?? 0)) {
+        throw new ConflictException('The saved draft changed. Review the latest version before signing.');
+      }
+      for (const [key,value] of Object.entries(vitals)) {
+        const type = key as VitalType;
+        await tx.vital.create({ data: { patientId: body.patientId, type, unit: visitUnits[type], value, source: 'CLINICIAN_ENTERED', measuredAt: new Date() } });
+      }
+      const updates = directives.filter(key => care[key]?.trim());
+      const targets = Object.keys(targetUnits).filter(key => care[key]?.trim());
+      if (targets.some(key => !Number.isSafeInteger(Number(care[key])) || Number(care[key]) <= 0)) {
+        throw new BadRequestException('Daily targets must be positive whole numbers.');
+      }
+      if (updates.length || targets.length) {
+        const current = await tx.carePlan.findFirst({
+          where: { patientId: body.patientId, status:'ACTIVE' },
+          include: { versions: { orderBy: {versionNumber:'desc'}, include: { goals:true, tasks:true, instructions:true, constraints:true } } },
+        });
+        const plan = current || await tx.carePlan.create({ data: { patientId: body.patientId, createdBy: clinicianId, status:'ACTIVE' } });
+        const previous = current?.versions.find(v => v.status === 'ACTIVE');
+        if (previous) await tx.carePlanVersion.update({where:{id:previous.id},data:{status:'SUPERSEDED'}});
+        await tx.carePlanVersion.create({ data: {
+          carePlanId:plan.id, createdBy:clinicianId, status:'ACTIVE',
+          versionNumber:(current?.versions[0]?.versionNumber || 0) + 1, nextVisitAt:previous?.nextVisitAt,
+          goals:{create:[
+            ...(previous?.goals || []).filter(goal => !targets.includes(goal.metric)).map(({id,carePlanVersionId,...goal}) => goal),
+            ...targets.map(metric => ({metric,targetValue:Number(care[metric]),targetUnit:targetUnits[metric]!,frequency:'DAILY',source:'CLINICIAN_ENTERED' as const})),
+          ]},
+          tasks:{create:previous?.tasks.map(({id,carePlanVersionId,...task}) => task) || []},
+          instructions:{create:previous?.instructions.map(({id,carePlanVersionId,...instruction}) => instruction) || []},
+          constraints:{create:[
+            ...(previous?.constraints || []).filter(c => c.source !== 'Visit prescription' || !updates.includes(c.type))
+              .map(({type,source,description}) => ({type,source,description})),
+            ...updates.map(key => ({type:key,source:'Visit prescription',description:(care[key] || '').trim()})),
+          ]},
+        }});
+        if (care.Eligibility === 'Eligible') {
+          const consent = await tx.consent.findUnique({where:{userId_purpose:{userId:body.patientId,purpose:'CARE'}}});
+          if (!consent?.granted) throw new BadRequestException('Care consent is required before program assignment.');
+          await tx.userProfile.update({where:{userId:body.patientId},data:{onboardingStage:'ACTIVE'}});
+        }
+      }
+      await tx.visitDraft.deleteMany({ where: { visitId: id } });
+      await tx.visitNote.create({ data: { visitId: id, authorId: clinicianId, noteType: 'SIGNED_CONSULTATION', content: body.notes } });
+      const existing = await tx.messageThread.findFirst({ where: { patientId: body.patientId, subject: 'DOCTOR' } });
+      const thread = existing || await tx.messageThread.create({ data: { patientId: body.patientId, subject: 'DOCTOR' } });
+      await tx.message.create({ data: { threadId: thread.id, senderId: clinicianId, senderRole: 'DOCTOR', content: body.summary } });
+      await tx.auditEvent.create({ data: { actorId: clinicianId, actorRole: 'CLINICIAN', action: 'VISIT_SIGNED', resourceType: 'VISIT', resourceId: id, source: 'CLINICIAN', requestId: uuidv4() } });
+      return { id, status: 'COMPLETED' };
+    }, { isolationLevel: 'Serializable' });
+  }
+
+  async completeVisit(visitId: string, clinicianId: string) {
     const completed = await this.prisma.visit.update({
-      where: { id: visitId },
+      where: { id: visitId, clinicianId, status: { in: [VisitStatus.SCHEDULED, VisitStatus.IN_PROGRESS] },
+        notes: { none: { noteType: 'INJECTION_DISPATCH' } } },
       data: {
         status: VisitStatus.COMPLETED,
         completedAt: new Date(),
@@ -784,7 +738,7 @@ export class VisitService {
       actorId: clinicianId,
       resourceType: 'VISIT',
       resourceId: visitId,
-      patientId: visit.patientId,
+      patientId: completed.patientId,
       metadata: { completedAt: new Date() },
     });
 

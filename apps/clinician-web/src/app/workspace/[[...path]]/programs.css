@@ -1,0 +1,22 @@
+.wp .programs-nav { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; padding-bottom: 12px; border-bottom: 1px solid var(--wp-line); }
+.wp .programs-nav a { display: flex; align-items: center; gap: 8px; padding: 9px 13px; border-radius: 8px; color: var(--wp-muted); font-weight: 650; }
+.wp .programs-nav a[aria-current=page] { background: #edebfa; color: var(--wp-green); }
+.wp .programs-embedded { margin: 0; padding: 0; }
+.wp .programs-queue .roster-layout,.programs-order-layout { display: grid; grid-template-columns: minmax(215px, 1fr) minmax(0, 1.7fr); gap: 16px; align-items: start; margin-top: 12px; }
+.programs-request-list { margin: 12px 0 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.programs-request-list button { display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 5px; width: 100%; text-align: left; overflow-wrap: anywhere; padding: 11px 12px; }
+.programs-request-list button span { flex-basis: 100%; font-size: 12px; }
+.wp .programs-request-list button[aria-pressed=true],.wp .programs-queue .record-tabs button[aria-pressed=true] { background: #edebfa; color: #3c378b; border-color: #d9d4f0; }
+.programs-detail { border: 1px solid #e5e6ef; border-radius: 13px; padding: clamp(14px, 3vw, 22px); background: #fff; overflow-wrap: anywhere; min-width: 0; }
+.programs-detail h2 { margin-top: 10px; }
+.programs-detail h3 { font-size: 15px; }
+.programs-detail dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(155px,1fr)); gap: 10px; }
+.programs-detail dl > div { background: #f6f5fa; padding: 9px; border-radius: 6px; }
+.programs-detail dd { color: #595971; }
+.wp .programs-detail form { margin: 14px 0; }
+.programs-toolbar { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.programs-toolbar .wp-search { flex: 1 1 230px; margin: 0; max-width: 440px; }
+.programs-toolbar select,.wp .programs-queue select { max-width: 100%; border: 1px solid var(--wp-line); padding: 7px; background: #fff; border-radius: 6px; color: inherit; }
+@media (max-width: 760px) {
+  .wp .programs-queue .roster-layout,.programs-order-layout { grid-template-columns: 1fr; }
+}
