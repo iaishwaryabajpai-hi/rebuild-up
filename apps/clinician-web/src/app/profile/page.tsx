@@ -4,7 +4,7 @@ import { useClinicianAuth } from '../../context/ClinicianAuthContext';
 
 const endpoint = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1') + '/doctor-profile/me';
 type Contact = { firstName: string; lastName: string; phone: string };
-type Account = { email: string; credentials: {registrationNumber: string; medicalCouncil: string; qualifications: string; specialties: string[]; isVerified: boolean} | null };
+type Account = { email: string; credentials: {registrationNumber: string; medicalCouncil: string; qualifications: string; specialties: string[]; isVerified: boolean; verifiedAt: string | null} | null };
 
 export default function DoctorProfile() {
   const {user, authFetch, updateContact} = useClinicianAuth();
@@ -47,6 +47,6 @@ export default function DoctorProfile() {
     {account ? <><p>{account.email}</p><form onSubmit={save} style={{display:'grid',gap:14}}>
       {(['firstName','lastName','phone'] as const).map((key,i)=><label key={key}>{['First name','Last name','Phone'][i]}<input style={{display:'block',width:'100%',padding:10}} type={key==='phone'?'tel':'text'} required={key!=='phone'} maxLength={key==='phone'?25:100} value={contact[key]} onChange={e=>setContact({...contact,[key]:e.target.value})}/></label>)}
       <button disabled={busy}>{busy?'Saving…':'Save profile'}</button></form>
-      <h2>Professional credentials</h2>{account.credentials ? <><p>{account.credentials.qualifications} · {account.credentials.specialties.join(', ')}</p><p>{account.credentials.medicalCouncil} · {account.credentials.registrationNumber}</p><p>{account.credentials.isVerified?'Verified':'Awaiting verification'}</p></> : <p>Contact your administrator to add your registration details.</p>}</> : !status && <p>Loading profile…</p>}
+      <h2>Professional credentials</h2>{account.credentials ? <><p>{account.credentials.qualifications} · {account.credentials.specialties.join(', ')}</p><p>{account.credentials.medicalCouncil} · {account.credentials.registrationNumber}</p><p>{account.credentials.isVerified?(account.credentials.verifiedAt ? 'Verified on ' + new Date(account.credentials.verifiedAt).toLocaleDateString('en-IN',{dateStyle:'medium'}) : 'Verified') : 'Awaiting verification'}</p></> : <p>Contact your administrator to add your registration details.</p>}</> : !status && <p>Loading profile…</p>}
     <p role="status">{status}</p></main>;
 }

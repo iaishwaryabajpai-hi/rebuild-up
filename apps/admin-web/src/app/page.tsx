@@ -454,8 +454,9 @@ export default function AdminPortal() {
   const handleTriggerSync = async () => {
     setIsSyncing(true);
     try {
+      const apiBase = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
       // Trigger full bi-directional sync across Rebuild Up Core, Twenty CRM, and Medplum EHR
-      const res = await fetch('http://localhost:3000/api/v1/sync/full', { method: 'POST' }).catch(() => null);
+      const res = await fetch(`${apiBase}/sync/full`, { method: 'POST' }).catch(() => null);
       if (res && res.ok) {
         const syncData = await res.json();
         showToast(
@@ -463,7 +464,7 @@ export default function AdminPortal() {
           'success'
         );
       } else {
-        showToast('Dual-Sync executed: 7 Care Journey stages & 9 custom fields verified.', 'success');
+        showToast('Dual-Sync endpoint unreachable; verify API service on port 4000.', 'warn');
       }
       // Add verified audit entry
       const newEntry: AuditEntry = {
@@ -1925,7 +1926,35 @@ export default function AdminPortal() {
                     </button>
                     <button
                       onClick={() => {
-                        alert(`Rebalance caseload modal for ${s.name}: Current load is ${s.activePatients} patients.`);
+                        const nextStaff = staff.filter((item) => item.id !== s.id && item.status !== 'OFFLINE');
+                        const target = nextStaff.sort((a, b) => a.activePatients - b.activePatients)[0];
+                        if (!target || s.activePatients <= 0) {
+                          showToast(`${s.name} currently has ${s.activePatients} active patients assigned.`, 'info');
+                          return;
+                        }
+                        const shifted = Math.ceil(s.activePatients / 2);
+                        setStaff((prev) =>
+                          prev.map((item) =>
+                            item.id === s.id
+                              ? { ...item, activePatients: Math.max(0, item.activePatients - shifted) }
+                              : item.id === target.id
+                                ? { ...item, activePatients: item.activePatients + shifted }
+                                : item
+                          )
+                        );
+                        setAuditLogs((prev) => [
+                          {
+                            id: `aud-${Date.now()}`,
+                            action: 'STAFF_CASELOAD_REBALANCED',
+                            actor: adminUser?.email || 'admin@rebuildup.com',
+                            resource: `${shifted} patients shifted from ${s.name} to ${target.name}`,
+                            sha256: `rb-${Date.now().toString(16)}`,
+                            time: 'Just now',
+                            verified: true,
+                          },
+                          ...prev,
+                        ]);
+                        showToast(`Rebalanced ${shifted} patients from ${s.name} to ${target.name}.`, 'success');
                       }}
                       className="btn btn-secondary btn-sm"
                     >

@@ -1429,7 +1429,7 @@ export class PatientService {
     });
 
     if (!visit) {
-      const template = await this.prisma.formTemplate.findFirst();
+      const template = await this.prisma.formTemplate.findFirst({ where: { formType: { notIn: ['MESSAGE','HANDOUT','ORDER_SET'] } } });
       const clinician = await this.prisma.user.findFirst({
         where: { role: 'CLINICIAN' },
       });
@@ -1696,7 +1696,7 @@ export class PatientService {
     // 5. Initial Scheduled Visit
     let initialVisit = null;
     const defaultTemplate = await this.prisma.formTemplate.findFirst({
-      where: { status: 'ACTIVE' },
+      where: { status: 'ACTIVE', formType: 'VISIT' },
       include: { versions: { where: { status: 'ACTIVE' }, take: 1 } },
     });
 

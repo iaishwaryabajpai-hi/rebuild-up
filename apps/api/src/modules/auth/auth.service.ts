@@ -1,3 +1,5 @@
+import { createHmac, randomBytes } from 'node:crypto';
+import { authenticatorStep, hashRecoveryCode, seal, setupKey, unseal, type AuthenticatorState } from './authenticator';
 import { Injectable, UnauthorizedException, ConflictException, BadRequestException, NotFoundException, Logger, Optional } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
@@ -90,7 +92,7 @@ export class AuthService {
     };
   }
 
-  async login(dto: { email?: string; username?: string; password: string }) {
+  async login(dto: { email?: string; username?: string; password: string; authenticatorCode?: string }) {
     if (Boolean(dto.email) === Boolean(dto.username)) {
       throw new UnauthorizedException('Enter your username or email and password.');
     }
@@ -108,7 +110,19 @@ export class AuthService {
       throw new UnauthorizedException('Invalid credentials');
     }
 
+    if (user.mfaEnabled && user.mfaSecret) {
+      if (!dto.authenticatorCode) return { authenticatorRequired: true };
+      await this.verifyAuthenticator(user.id, dto.authenticatorCode);
+    }
+
     const tokens = await this.createSession(user.id, user.role);
+    if (!user.mfaSecret && (await this.authenticatorStatus(user.id)).enabled) {
+      await this.prisma.session.updateMany({
+        where: {userId: user.id, refreshToken: tokens.refreshToken, status: 'ACTIVE'},
+        data: {status: 'REVOKED', revokedAt: new Date()},
+      });
+      return {authenticatorRequired: true};
+    }
 
     return {
       user: {
@@ -119,6 +133,81 @@ export class AuthService {
       },
       ...tokens,
     };
+  }
+
+  private authenticatorKey() {
+    const secret = this.config.getOrThrow<string>('JWT_SECRET');
+    return createHmac('sha256', secret).update('rebuild-up/staff-authenticator/v1').digest();
+  }
+
+  async authenticatorStatus(userId: string) {
+    const user = await this.prisma.user.findUniqueOrThrow({where: {id: userId}, select: {mfaEnabled: true, mfaSecret: true}});
+    return { enabled: Boolean(user.mfaEnabled && user.mfaSecret) };
+  }
+
+  async startAuthenticator(userId: string, password: string) {
+    const user = await this.prisma.user.findUniqueOrThrow({where: {id: userId}});
+    if (!await bcrypt.compare(password, user.passwordHash)) throw new BadRequestException('Check your password.');
+    if (user.mfaSecret) throw new ConflictException('An authenticator is already configured.');
+    const secret = randomBytes(20);
+    return {
+      setupKey: setupKey(secret),
+      ticket: seal({secret: secret.toString('hex'), expires: Date.now() + 300_000},
+        this.authenticatorKey(), 'enrollment:' + userId),
+    };
+  }
+
+  async confirmAuthenticator(userId: string, sessionId: string, ticket: string, code: string) {
+    const key = this.authenticatorKey();
+    let enrollment: {secret: string; expires: number};
+    try { enrollment = unseal(ticket, key, 'enrollment:' + userId); }
+    catch { throw new BadRequestException('Start authenticator setup again.'); }
+    if (enrollment.expires < Date.now()) throw new BadRequestException('Start authenticator setup again.');
+    const step = authenticatorStep(enrollment.secret, code);
+    if (step === undefined) throw new BadRequestException('Check the code in your authenticator app.');
+    const recoveryCodes = Array.from({length: 8}, () => randomBytes(10).toString('hex'));
+    await this.prisma.$transaction(async tx => {
+      const changed = await tx.user.updateMany({
+        where: {id: userId, isActive: true, mfaSecret: null},
+        data: {mfaEnabled: true, mfaSecret: seal({
+          secret: enrollment.secret, lastStep: step, recovery: recoveryCodes.map(hashRecoveryCode), failures: 0, lockedUntil: 0,
+        }, key, 'account:' + userId)},
+      });
+      if (!changed.count) throw new ConflictException('Authenticator setup already changed.');
+      await tx.session.updateMany({
+        where: {userId, id: {not: sessionId}, status: 'ACTIVE'},
+        data: {status: 'REVOKED', revokedAt: new Date()},
+      });
+    });
+    return {recoveryCodes};
+  }
+
+  private async verifyAuthenticator(userId: string, code: string) {
+    const key = this.authenticatorKey();
+    const result = await this.prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`;
+      const user = await tx.user.findUnique({where: {id: userId, isActive: true}});
+      if (!user?.mfaSecret) return false;
+      let state: AuthenticatorState;
+      try { state = unseal(user.mfaSecret, key, 'account:' + userId); }
+      catch { return false; }
+      const now = Date.now();
+      if (state.lockedUntil > now) return false;
+      if (state.lockedUntil) { state.failures = 0; state.lockedUntil = 0; }
+      const step = authenticatorStep(state.secret, code, now);
+      const recovery = state.recovery.indexOf(hashRecoveryCode(code));
+      const valid = step !== undefined && step > state.lastStep || recovery >= 0;
+      if (valid) {
+        if (recovery >= 0) state.recovery.splice(recovery, 1);
+        else state.lastStep = step!;
+        state.failures = 0;
+      } else if (++state.failures >= 5) {
+        state.lockedUntil = now + 300_000;
+      }
+      await tx.user.update({where: {id: userId}, data: {mfaSecret: seal(state, key, 'account:' + userId)}});
+      return valid;
+    });
+    if (!result) throw new UnauthorizedException('Code invalid or already used. If you’ve tried several times, wait five minutes.');
   }
 
   private googleCerts?: { keys: Record<string, string>; expiresAt: number };
@@ -363,6 +452,10 @@ export class AuthService {
       this.logger.log(`Created new patient via OTP: ${user.id} (${cleanTarget})`);
     }
 
+    if (!user.isActive || user.role !== UserRole.PATIENT) {
+      throw new UnauthorizedException('Use your staff sign-in.');
+    }
+
     const tokens = await this.createSession(user.id, user.role);
 
     return {
@@ -583,19 +676,21 @@ export class AuthService {
       include: { user: true },
     });
 
-    if (!session) {
+    if (!session?.user.isActive) {
       throw new UnauthorizedException('Invalid or expired refresh token');
     }
 
     // Rotate refresh token
     const newRefreshToken = uuidv4();
-    await this.prisma.session.update({
-      where: { id: session.id },
+    const rotated = await this.prisma.session.updateMany({
+      where: { id: session.id, refreshToken, status: 'ACTIVE', expiresAt: { gt: new Date() } },
       data: {
         refreshToken: newRefreshToken,
         expiresAt: this.getRefreshExpiry(),
       },
     });
+
+    if (!rotated.count) throw new UnauthorizedException('Session expired or already refreshed');
 
     const accessToken = this.generateAccessToken(
       session.user.id,
@@ -611,19 +706,27 @@ export class AuthService {
     };
   }
 
-  async logout(sessionId: string) {
-    await this.prisma.session.update({
-      where: { id: sessionId },
-      data: {
-        status: 'REVOKED',
-        revokedAt: new Date(),
-      },
+  listSessions(userId: string) {
+    return this.prisma.session.findMany({
+      where: { userId, status: 'ACTIVE', expiresAt: { gt: new Date() } },
+      select: { id: true, deviceInfo: true, createdAt: true, expiresAt: true },
+      orderBy: { createdAt: 'desc' },
     });
   }
 
-  async validateUser(userId: string) {
+  async logout(userId: string, sessionId: string) {
+    await this.prisma.session.updateMany({
+      where: { id: sessionId, userId, status: 'ACTIVE' },
+      data: { status: 'REVOKED', revokedAt: new Date() },
+    });
+  }
+
+  async validateUser(userId: string, sessionId: string) {
     return this.prisma.user.findUnique({
-      where: { id: userId, isActive: true },
+      where: {
+        id: userId, isActive: true,
+        sessions: { some: { id: sessionId, status: 'ACTIVE', expiresAt: { gt: new Date() } } },
+      },
       include: {
         profile: true,
         organizationMembers: {

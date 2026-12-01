@@ -23,8 +23,10 @@ async function bootstrap() {
 
   // CORS — explicit origins per environment
   const corsOrigins = process.env.CORS_ORIGINS?.split(',') ?? [
+    'http://localhost:3000',
     'http://localhost:3001',
     'http://localhost:3002',
+    'http://localhost:3050',
     'http://localhost:8081',
   ];
   app.enableCors({

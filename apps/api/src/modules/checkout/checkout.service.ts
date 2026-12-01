@@ -433,9 +433,10 @@ export class CheckoutService {
     let visit = null;
     try {
       const template = await this.prisma.formTemplate.findFirst({
-        where: { status: FormTemplateStatus.ACTIVE },
+        where: { status: FormTemplateStatus.ACTIVE, formType: 'VISIT' },
         include: { versions: { where: { status: FormTemplateStatus.ACTIVE }, take: 1 } },
       }) || await this.prisma.formTemplate.findFirst({
+        where: { formType: 'VISIT' },
         include: { versions: { take: 1 } },
       });
 

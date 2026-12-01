@@ -195,7 +195,6 @@ export async function launchRazorpayCheckout(params: RazorpayCheckoutParams): Pr
     rzp.on('payment.failed', function (resp: any) {
       console.error('Razorpay Payment Failed:', resp.error);
       if (onError) onError(resp.error);
-      else alert(`Payment Failed: ${resp.error.description || 'Transaction declined by bank'}`);
     });
     rzp.open();
     return true;

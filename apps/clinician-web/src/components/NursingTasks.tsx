@@ -5,7 +5,7 @@ import { useClinicianAuth } from '../context/ClinicianAuthContext';
 
 const base=(process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1')+'/nursing-tasks';
 type Nurse={id:string;name:string};
-type Task={id:string;patientName?:string;nurseName?:string;instructions:string;status:string;sourceType:string;sourceId:string;outcome?:string};
+type Task={id:string;assigneeId:string;patientName?:string;nurseName?:string;instructions:string;status:string;sourceType:string;sourceId:string;outcome?:string};
 async function read(response:Response) {
   const data=await response.json();
   if(!response.ok)throw new Error(data.message || 'Request failed.');
@@ -37,10 +37,38 @@ export function DelegateTask({sourceType,sourceId}:{sourceType:string;sourceId:s
     </form>:<><button type="button" onClick={()=>void show()}>{sourceType==='VIDEO'?'Invite nurse':sourceType==='HOME_VISIT'?'Assign visiting nurse':sourceType==='ALERT'?'Delegate follow-up':'Convert to nursing task'}</button>{sent && <span role="status"> Assigned</span>}</>}</div>;
 }
 
-export function NursingWorklist(){
+export function NursingWorklist({ sourceId }: { sourceId?: string } = {}){
   const {authFetch,user,logout}=useClinicianAuth();const nurse=user?.role==='NURSE';
   const fetchRef=useRef(authFetch);fetchRef.current=authFetch;
   const [tasks,setTasks]=useState<Task[]>([]),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+  const [reassigning, setReassigning] = useState('');
+  const [nurses, setNurses] = useState<Nurse[]>([]);
+  const visibleTasks = sourceId ? tasks.filter(task => task.sourceId === sourceId) : tasks;
+  async function chooseNurse(task: Task) {
+    setBusy(true);
+    setError('');
+    try {
+      const eligible: Nurse[] = await read(await fetchRef.current(base + '/nurses'));
+      setNurses(eligible.filter(nurse => nurse.id !== task.assigneeId));
+      setReassigning(task.id);
+    } catch (error) { setError((error as Error).message); }
+    finally { setBusy(false); }
+  }
+  async function reassign(event: FormEvent<HTMLFormElement>, task: Task) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    setBusy(true);
+    setError('');
+    try {
+      await read(await fetchRef.current(base + '/' + task.id + '/reassign', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ assigneeId: data.get('nurse'), previousAssigneeId: task.assigneeId, reason: data.get('reason') }),
+      }));
+      setReassigning('');
+      window.dispatchEvent(new Event('nursing-task-change'));
+    } catch (error) { setError((error as Error).message); }
+    finally { setBusy(false); }
+  }
   const [loading,setLoading]=useState(true),[revision,setRevision]=useState(0);
   useEffect(()=>{
     const abort=new AbortController();let sequence=0;
@@ -64,9 +92,21 @@ export function NursingWorklist(){
   }
   return <section className="wp-panel" style={nurse?{maxWidth:900,margin:'40px auto',padding:20}:undefined}><h2>{nurse?'My nursing worklist':'Delegated nursing tasks'}</h2>
     <button onClick={()=>setRevision(v=>v+1)}>Refresh</button> {nurse && <button onClick={logout}>Sign out</button>}
-    {error && <p role="alert">{error}</p>}{!tasks.length && !error && <p>{loading?'Loading tasks…':'No assigned tasks.'}</p>}
-    {tasks.map(t=><article className="wp-row" key={t.id}><div><strong>{t.patientName || 'Patient'} · {t.sourceType.replace('_',' ').toLowerCase()}</strong><p>{t.instructions}</p><p>{t.nurseName} · {t.status.toLowerCase()}</p>{t.outcome && <p>Outcome · {t.outcome}</p>}</div>
-      {!nurse && ['ACCEPTED','ASSIGNED'].includes(t.status) && <button disabled={busy} onClick={()=>void act(t,'CANCELLED')}>Cancel assignment</button>}
+    {error && <p role="alert">{error}</p>}{!visibleTasks.length && !error && <p>{loading?'Loading tasks…':'No assigned tasks.'}</p>}
+    {visibleTasks.map(t=><article className="wp-row" key={t.id}><div><strong>{t.patientName || 'Patient'} · {t.sourceType.replace('_',' ').toLowerCase()}</strong><p>{t.instructions}</p><p>{t.nurseName} · {t.status.toLowerCase()}</p>{t.outcome && <p>Outcome · {t.outcome}</p>}</div>
+      {!nurse && ['ACCEPTED','ASSIGNED'].includes(t.status) && <div>
+        {reassigning === t.id ? <form className="wp-message" onSubmit={event => void reassign(event, t)}>
+          <label>Replacement nurse <select name="nurse" required defaultValue=""><option value="">Choose a verified nurse</option>
+            {nurses.map(nurse => <option key={nurse.id} value={nurse.id}>{nurse.name}</option>)}</select></label>
+          {!nurses.length && <p>No other verified nurse is available.</p>}
+          <label>Reason for reassignment <textarea name="reason" required maxLength={1000} /></label>
+          <button disabled={busy || !nurses.length}>Confirm reassignment</button>
+          <button type="button" disabled={busy} onClick={() => setReassigning('')}>Back</button>
+        </form> : <div className="wp-actions">
+          <button disabled={busy} onClick={() => void chooseNurse(t)}>Reassign nurse</button>
+          <button disabled={busy} onClick={() => void act(t,'CANCELLED')}>Cancel assignment</button>
+        </div>}
+      </div>}
       {nurse && t.status==='ASSIGNED' && <button disabled={busy} onClick={()=>void act(t,'ACCEPTED')}>Accept</button>}
       {nurse && t.status==='ACCEPTED' && <div>{t.sourceType==='HOME_VISIT' && <button disabled={busy} onClick={async()=>{
         if(!window.confirm('Confirm that you completed this home visit?'))return;

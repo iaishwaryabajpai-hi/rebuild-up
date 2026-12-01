@@ -1,5 +1,7 @@
-import { Controller, ForbiddenException, Post, Get, Body, Query, UseGuards, Req, HttpCode, HttpStatus } from '@nestjs/common';
+import { Controller, ForbiddenException, Post, Get, Header, Body, Query, UseGuards, Req, HttpCode, HttpStatus, Param, ParseUUIDPipe } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
+import { RolesGuard } from './guards/roles.guard';
+import { Roles } from './decorators/roles.decorator';
 import { AuthService } from './auth.service';
 import { IsEmail, IsString, MinLength, MaxLength, Matches, IsEnum, IsOptional } from 'class-validator';
 import { UserRole } from '@prisma/client';
@@ -40,6 +42,24 @@ class LoginDto {
 
   @IsString()
   password!: string;
+  @IsOptional()
+  @Matches(/^(?:\d{6}|[a-fA-F0-9]{20})$/)
+  authenticatorCode?: string;
+}
+
+class StartAuthenticatorDto {
+  @IsString()
+  @MaxLength(200)
+  password!: string;
+}
+
+class ConfirmAuthenticatorDto {
+  @IsString()
+  @MaxLength(1024)
+  ticket!: string;
+
+  @Matches(/^\d{6}$/)
+  code!: string;
 }
 
 class GoogleSetupDto {
@@ -161,6 +181,7 @@ export class AuthController {
   }
 
   @Post('login')
+  @Header('Cache-Control', 'no-store')
   @HttpCode(HttpStatus.OK)
   async login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
@@ -210,10 +231,48 @@ export class AuthController {
     return this.authService.refreshTokens(dto.refreshToken);
   }
 
+  @Get('authenticator')
+  @Header('Cache-Control', 'no-store')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(UserRole.CLINICIAN, UserRole.MEDICAL_ADMIN, UserRole.SUPER_ADMIN, UserRole.ORG_ADMIN)
+  authenticatorStatus(@Req() req: any) {
+    return this.authService.authenticatorStatus(req.user.id);
+  }
+
+  @Post('authenticator/start')
+  @Header('Cache-Control', 'no-store')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(UserRole.CLINICIAN, UserRole.MEDICAL_ADMIN, UserRole.SUPER_ADMIN, UserRole.ORG_ADMIN)
+  startAuthenticator(@Req() req: any, @Body() input: StartAuthenticatorDto) {
+    return this.authService.startAuthenticator(req.user.id, input.password);
+  }
+
+  @Post('authenticator/confirm')
+  @Header('Cache-Control', 'no-store')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles(UserRole.CLINICIAN, UserRole.MEDICAL_ADMIN, UserRole.SUPER_ADMIN, UserRole.ORG_ADMIN)
+  confirmAuthenticator(@Req() req: any, @Body() input: ConfirmAuthenticatorDto) {
+    return this.authService.confirmAuthenticator(req.user.id, req.user.sessionId, input.ticket, input.code);
+  }
+
+  @Get('sessions')
+  @UseGuards(AuthGuard('jwt'))
+  async sessions(@Req() req: any) {
+    const sessions = await this.authService.listSessions(req.user.id);
+    return sessions.map(session => ({ ...session, current: session.id === req.user.sessionId }));
+  }
+
+  @Post('sessions/:id/revoke')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @UseGuards(AuthGuard('jwt'))
+  async revokeSession(@Req() req: any, @Param('id', ParseUUIDPipe) id: string) {
+    await this.authService.logout(req.user.id, id);
+  }
+
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   @UseGuards(AuthGuard('jwt'))
   async logout(@Req() req: any) {
-    await this.authService.logout(req.user.sessionId);
+    await this.authService.logout(req.user.id, req.user.sessionId);
   }
 }

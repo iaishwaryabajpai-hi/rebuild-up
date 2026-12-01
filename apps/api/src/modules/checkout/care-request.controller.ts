@@ -1,3 +1,5 @@
+import { requireDoctorHours } from '../auth/doctor-hours';
+import { eligibleCover } from '../auth/doctor-cover';
 import { BadRequestException, Body, ConflictException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Put, Query, Req, ServiceUnavailableException, UseGuards } from '@nestjs/common';
 import { createHmac, randomUUID } from 'node:crypto';
 import { CareIntegrations } from './care-integrations.service';
@@ -308,6 +310,34 @@ export class CareRequestController {
     });
   }
 
+  @Put(':id/cover-handoff')
+  @Roles(UserRole.CLINICIAN)
+  async coverHandoff(@Req() req:SignedInRequest, @Param('id', ParseUUIDPipe) id:string) {
+    return this.prisma.$transaction(async tx => {
+      const now = new Date();
+      const cover = await tx.doctorCover.findFirst({
+        where:{doctor:{userId:req.user.id},startsAt:{lte:now},endsAt:{gt:now}},
+        select:{doctorId:true,replacementId:true},
+      });
+      if (!cover) throw new ConflictException('Set an active out-of-office window before handing off an intake.');
+      const replacement = await tx.doctor.findFirst({
+        where:{AND:[{id:cover.replacementId}, await eligibleCover(tx, cover.doctorId)]},
+        select:{userId:true},
+      });
+      if (!replacement) throw new NotFoundException('Covering clinician is no longer available.');
+      const update = await tx.careRequest.updateMany({
+        where:{id,clinicianId:req.user.id,submittedAt:{not:null},scheduledAt:null},
+        data:{clinicianId:replacement.userId},
+      });
+      if (!update.count) throw new ConflictException('Only assigned, unscheduled intakes can be handed off.');
+      await tx.auditEvent.create({data:{
+        actorId:req.user.id,actorRole:req.user.role,action:'INTAKE_COVER_HANDOFF',resourceType:'CARE_REQUEST',
+        resourceId:id,source:'CLINICIAN',requestId:randomUUID(),reason:'Out-of-office handoff to '+replacement.userId,
+      }});
+      return {assigned:true};
+    }, {isolationLevel:'Serializable'});
+  }
+
   @Put(':id/preparation')
   @Roles(UserRole.PATIENT)
   async savePreparation(@Req() req: SignedInRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: PreparationDetails) {
@@ -327,6 +357,7 @@ export class CareRequestController {
       throw new BadRequestException('Choose a consultation time in the future.');
     }
     const clinicianId = req.user.id;
+    await requireDoctorHours(this.prisma, clinicianId, time);
     let joinUrl: string | null | undefined;
     let dailyRoom: string | null | undefined;
     if (dto.method === 'video') {
@@ -362,6 +393,7 @@ export class CareRequestController {
           where: { id, clinicianId, submittedAt: { not: null } }, select: { id: true },
         });
         if (!owned) throw new NotFoundException('Care request not found.');
+        await requireDoctorHours(tx, clinicianId, time);
         const conflict = await tx.careRequest.findFirst({
           where: { id: { not: id }, clinicianId, scheduledAt: { gt: windowStart, lt: windowEnd } },
           select: { id: true },

@@ -1,5 +1,6 @@
 'use client';
 
+import { doctorCoverEndpoint, type CoverSettings } from '../../components/DoctorCoverSettings';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { DelegateTask } from '../../components/NursingTasks';
 import { CareOperations } from './CareOperations';
@@ -41,6 +42,19 @@ export function ConsultationQueue({ initialRequestId = '', embedded = false }: {
   const canSchedule = user?.role === 'CLINICIAN';
   const canAssign = user?.role === 'MEDICAL_ADMIN';
   const channel = canAssign ? 'care-team' : 'doctor';
+  const [cover, setCover] = useState<CoverSettings | null>(null);
+  useEffect(() => {
+    if (!canSchedule) return;
+    const controller = new AbortController();
+    fetchRef.current(doctorCoverEndpoint, {signal:controller.signal,cache:'no-store'})
+      .then(response => response.ok ? response.json() : null)
+      .then(result => { if (!controller.signal.aborted) setCover(result); })
+      .catch(() => { if (!controller.signal.aborted) setCover(null); });
+    return () => controller.abort();
+  }, [canSchedule]);
+  const coverWindow = cover?.cover;
+  const replacement = coverWindow && Date.parse(coverWindow.startsAt) <= Date.now() && Date.parse(coverWindow.endsAt) > Date.now()
+    ? cover?.candidates.find(candidate=>candidate.id===coverWindow.replacementId) : undefined;
   const [doctors, setDoctors] = useState<{ userId: string; user: { profile: { firstName: string; lastName: string } | null } }[]>([]);
   const [doctorId, setDoctorId] = useState('');
   const [requests, setRequests] = useState<CareRequest[] | null>(null);
@@ -239,6 +253,17 @@ export function ConsultationQueue({ initialRequestId = '', embedded = false }: {
           <nav className="record-tabs" aria-label="Patient record">{['Intake','Appointment',canAssign?'Operations':'Documents','Messages'].map(label=><button key={label} type="button" aria-pressed={tab===label} onClick={()=>setTab(label)}>{label}</button>)}</nav>
           {error && <p role="alert">{error}</p>}
           {tab==='Intake' && <>
+          {canSchedule && replacement && selected.clinicianId === user?.id && !selected.scheduledAt &&
+            <button type="button" disabled={busy} onClick={async () => {
+              if (!window.confirm('Transfer this intake to '+replacement.name+'? It will leave your queue.')) return;
+              setBusy(true);setError('');
+              try {
+                await requestApi(selected.id+'/cover-handoff','PUT');
+                setRequests(current=>current?.filter(request=>request.id!==selected.id) ?? null);
+                setSelectedId('');
+              } catch (error) { setError((error as Error).message); }
+              finally { setBusy(false); }
+            }}>Hand off to {replacement.name}</button>}
           {selected.clinicianId && !selected.scheduledAt && (canSchedule || canAssign) && <details><summary>Reroute intake</summary><form key={selected.id} onSubmit={async event=>{
             event.preventDefault();const data=new FormData(event.currentTarget);setBusy(true);setError('');
             try {

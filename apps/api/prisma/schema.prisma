@@ -79,6 +79,7 @@ model UserProfile {
   dateOfBirth      DateTime?       @map("date_of_birth") @db.Date
   gender           String?
   phone            String?
+  consultationSignature String?  @map("consultation_signature")
   timezone         String          @default("Asia/Kolkata") // IANA timezone (Spec §39)
   locale           String          @default("en")
   onboardingStage  OnboardingStage @default(IDENTITY) @map("onboarding_stage")
@@ -1690,10 +1691,24 @@ model Doctor {
   createdAt          DateTime             @default(now()) @map("created_at")
   updatedAt          DateTime             @updatedAt @map("updated_at")
 
+  cover              DoctorCover?         @relation("doctorCoverOwner")
+  coverageFor        DoctorCover[]        @relation("doctorCoverReplacement")
   availabilities     DoctorAvailability[]
   appointments       Appointment[]
 
   @@map("doctors")
+}
+
+model DoctorCover {
+  doctorId       String   @id @map("doctor_id") @db.Uuid
+  replacementId  String   @map("replacement_id") @db.Uuid
+  startsAt       DateTime @map("starts_at")
+  endsAt         DateTime @map("ends_at")
+
+  doctor      Doctor @relation("doctorCoverOwner", fields: [doctorId], references: [id], onDelete: Cascade)
+  replacement Doctor @relation("doctorCoverReplacement", fields: [replacementId], references: [id], onDelete: Cascade)
+
+  @@map("doctor_cover")
 }
 
 model DoctorAvailability {

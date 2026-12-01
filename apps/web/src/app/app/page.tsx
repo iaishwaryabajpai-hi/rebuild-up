@@ -87,14 +87,12 @@ export default function AppPage() {
               <span>Get Started with Full App Access</span>
               <span className="text-base font-normal">→</span>
             </Link>
-            <a
-              href="http://localhost:8081"
-              target="_blank"
-              rel="noreferrer"
+            <Link
+              href="/care"
               className="btn-pill-outline"
             >
-              <span>Open Mobile Web Portal (Port 8081) ↗</span>
-            </a>
+              <span>Open Patient Care Portal →</span>
+            </Link>
           </div>
         </div>
       </section>

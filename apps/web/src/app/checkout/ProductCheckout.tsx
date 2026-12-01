@@ -1167,14 +1167,18 @@ export default function CheckoutPage() {
                         {copiedLink ? <Check size={14} className="text-[#29AC7A]" /> : <Copy size={14} />}
                         <span>{copiedLink ? 'Copied!' : 'Copy Link'}</span>
                       </button>
-                      <a
-                        href="http://localhost:3001/?demo=doctor"
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <Link
+                        href="/orders"
                         className="text-xs text-[#9EC490] hover:text-white underline underline-offset-4 py-2 transition-colors ml-auto flex items-center gap-1"
                       >
-                        <span>🩺 Open Doctor Portal (dr.priya@apexcare.com) ↗</span>
-                      </a>
+                        <span>Track Order &amp; Care Journey →</span>
+                      </Link>
+                      <Link
+                        href="/care"
+                        className="text-xs text-[#9EC490] hover:text-white underline underline-offset-4 py-2 transition-colors flex items-center gap-1"
+                      >
+                        <span>Open My Care →</span>
+                      </Link>
                     </div>
 
                     <div className="text-[11px] text-[#FAF8F5]/60 leading-relaxed border-t border-white/[0.08] pt-3">

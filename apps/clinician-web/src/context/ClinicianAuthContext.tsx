@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, ReactNode } from 'react';
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
@@ -24,7 +24,7 @@ interface ClinicianAuthContextType {
   error: string | null;
   activeView: ClinicianView;
   setActiveView: (view: ClinicianView) => void;
-  login: (email: string, password: string) => Promise<boolean>;
+  login: (email: string, password: string, authenticatorCode?: string) => Promise<boolean | 'authenticator'>;
   logout: () => void;
   updateContact: (profile: NonNullable<ClinicianUser['profile']>) => void;
   clearError: () => void;
@@ -41,11 +41,11 @@ export const ClinicianAuthProvider: React.FC<{ children: ReactNode }> = ({ child
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
-  const logout = () => {
+  const clearSession = (notice: string | null = null) => {
     setActiveView('roster');
     setToken(null);
     setUser(null);
-    setError(null);
+    setError(notice);
     if (typeof window !== 'undefined') {
       localStorage.removeItem('clinician_token');
       localStorage.removeItem('clinician_refresh_token');
@@ -53,7 +53,19 @@ export const ClinicianAuthProvider: React.FC<{ children: ReactNode }> = ({ child
     }
   };
 
-  const refreshAccessToken = async (): Promise<string | null> => {
+  const logout = async () => {
+    try {
+      await authFetch(API_BASE + '/auth/logout', { method: 'POST' });
+    } catch {
+      // Clear this browser even if the server is temporarily unreachable.
+    } finally {
+      clearSession();
+    }
+  };
+
+  const refreshInFlight = useRef<Promise<string | null> | null>(null);
+
+  const rotateAccessToken = async (): Promise<string | null> => {
     try {
       const storedRefreshToken = typeof window !== 'undefined' ? localStorage.getItem('clinician_refresh_token') : null;
       if (!storedRefreshToken) return null;
@@ -65,7 +77,9 @@ export const ClinicianAuthProvider: React.FC<{ children: ReactNode }> = ({ child
       });
 
       if (!res.ok) {
-        logout();
+        const updated = localStorage.getItem('clinician_refresh_token');
+        if (updated && updated !== storedRefreshToken) return localStorage.getItem('clinician_token');
+        clearSession('Your session ended. Sign in again to continue.');
         return null;
       }
 
@@ -86,8 +100,23 @@ export const ClinicianAuthProvider: React.FC<{ children: ReactNode }> = ({ child
     }
   };
 
+  const refreshAccessToken = (): Promise<string | null> => {
+    if (refreshInFlight.current) return refreshInFlight.current;
+    const previous = localStorage.getItem('clinician_refresh_token');
+    const refresh = async () => {
+      const current = localStorage.getItem('clinician_refresh_token');
+      if (!current) return null;
+      if (current !== previous) return localStorage.getItem('clinician_token');
+      return rotateAccessToken();
+    };
+    const rotation = navigator.locks ? navigator.locks.request('clinician-token-refresh', refresh) : refresh();
+    const inFlight = Promise.resolve(rotation).finally(() => { refreshInFlight.current = null; });
+    refreshInFlight.current = inFlight;
+    return inFlight;
+  };
+
   const authFetch = async (url: string, options: RequestInit = {}): Promise<Response> => {
-    let currentToken = token || (typeof window !== 'undefined' ? localStorage.getItem('clinician_token') : null);
+    const currentToken = typeof window !== 'undefined' ? localStorage.getItem('clinician_token') : token;
     const headers = new Headers(options.headers || {});
     if (currentToken) {
       headers.set('Authorization', `Bearer ${currentToken}`);
@@ -101,7 +130,7 @@ export const ClinicianAuthProvider: React.FC<{ children: ReactNode }> = ({ child
         headers.set('Authorization', `Bearer ${refreshedToken}`);
         res = await fetch(url, { ...options, headers });
       } else {
-        logout();
+        clearSession('Your session ended. Sign in again to continue.');
       }
     }
     return res;
@@ -124,14 +153,14 @@ export const ClinicianAuthProvider: React.FC<{ children: ReactNode }> = ({ child
     }
   }, []);
 
-  const login = async (email: string, password: string): Promise<boolean> => {
+  const login = async (email: string, password: string, authenticatorCode?: string): Promise<boolean | 'authenticator'> => {
     setError(null);
     setIsLoading(true);
     try {
       const res = await fetch(`${API_BASE}/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({ email: email.trim(), password, authenticatorCode }),
       });
 
       const data = await res.json();
@@ -139,6 +168,8 @@ export const ClinicianAuthProvider: React.FC<{ children: ReactNode }> = ({ child
       if (!res.ok) {
         throw new Error(data.message || 'Invalid credentials. Please verify email and password.');
       }
+
+      if (data.authenticatorRequired) return 'authenticator';
 
       // Enforce clinical staff role
       const clinicalRoles = ['NURSE','PHARMACIST','CLINICIAN', 'COACH', 'MEDICAL_ADMIN', 'ORG_ADMIN', 'SUPER_ADMIN'];

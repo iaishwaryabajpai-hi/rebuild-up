@@ -22,6 +22,10 @@ import { SyncEngineService } from '../sync/sync-engine.service';
 
 import { doctorPatientIds } from '../patient/doctor-patients';
 
+const patientMaterialTypes = ['MESSAGE', 'HANDOUT'];
+const privateTemplateTypes = [...patientMaterialTypes, 'ORDER_SET'];
+const orderSetCategories = ['Labs', 'Care tasks', 'Movement', 'Medications'];
+
 const visitUnits: Record<VitalType,string> = {
   WEIGHT:'kg', HEIGHT:'cm', WAIST_CIRCUMFERENCE:'cm', HEART_RATE:'bpm',
   BLOOD_PRESSURE_SYSTOLIC:'mmHg', BLOOD_PRESSURE_DIASTOLIC:'mmHg', STEPS:'steps',
@@ -101,10 +105,11 @@ export class VisitService {
   // TEMPLATE MANAGEMENT
   // ==========================================
 
-  async listTemplates(formType?: string) {
+  async listTemplates(formType?: string, actorId?: string) {
     return this.prisma.formTemplate.findMany({
       where: {
         ...(formType ? { formType } : {}),
+        OR: [{ formType: { notIn: privateTemplateTypes } }, ...(actorId ? [{ authorId: actorId }] : [])],
       },
       include: {
         versions: {
@@ -115,7 +120,7 @@ export class VisitService {
     });
   }
 
-  async getTemplate(templateId: string, versionNumber?: number) {
+  async getTemplate(templateId: string, versionNumber?: number, actorId?: string) {
     const template = await this.prisma.formTemplate.findUnique({
       where: { id: templateId },
       include: {
@@ -141,7 +146,7 @@ export class VisitService {
       },
     });
 
-    if (!template) {
+    if (!template || privateTemplateTypes.includes(template.formType) && template.authorId !== actorId) {
       throw new NotFoundException('Form template not found');
     }
 
@@ -149,6 +154,30 @@ export class VisitService {
   }
 
   async createTemplate(authorId: string, dto: CreateTemplateDto) {
+    if (patientMaterialTypes.includes(dto?.formType)) {
+      const text = dto.sections?.[0]?.questions?.[0]?.text;
+      if (typeof dto.name !== 'string' || !dto.name.trim() || dto.name.length > 120 ||
+          typeof dto.description !== 'string' || dto.description.length > 1000 ||
+          dto.sections?.length !== 1 || dto.sections[0]?.questions?.length !== 1 ||
+          typeof text !== 'string' || !text.trim() || text.length > (dto.formType === 'HANDOUT' ? 8000 : 2000)) {
+        throw new BadRequestException('Enter a title and content within the stated limits.');
+      }
+    }
+    if (dto?.formType === 'ORDER_SET') {
+      const sections = dto.sections;
+      if (typeof dto.name !== 'string' || !dto.name.trim() || dto.name.length > 120 ||
+          typeof dto.description !== 'string' || dto.description.length > 1000 ||
+          !Array.isArray(sections) || !sections.length || sections.length > orderSetCategories.length ||
+          new Set(sections.map(section => section?.title)).size !== sections.length ||
+          sections.some(section => {
+            const question = section?.questions?.[0];
+            return !orderSetCategories.includes(section?.title) || section.questions?.length !== 1 ||
+              question?.type !== QuestionType.FREE_TEXT || typeof question.text !== 'string' ||
+              !question.text.trim() || question.text.length > 1500;
+          })) {
+        throw new BadRequestException('Enter a title and at least one order-set category.');
+      }
+    }
     const template = await this.prisma.formTemplate.create({
       data: {
         name: dto.name,
@@ -342,9 +371,10 @@ export class VisitService {
     }
 
     const template = (await this.prisma.formTemplate.findFirst({
-      where: { status: FormTemplateStatus.ACTIVE },
+      where: { status: FormTemplateStatus.ACTIVE, formType: 'VISIT' },
       include: { versions: { where: { status: FormTemplateStatus.ACTIVE }, take: 1 } },
     })) || (await this.prisma.formTemplate.findFirst({
+      where: { formType: 'VISIT' },
       include: { versions: { take: 1 } },
     }));
 
@@ -747,7 +777,9 @@ export class VisitService {
         }
       }
       await tx.visitDraft.deleteMany({ where: { visitId: id } });
-      await tx.visitNote.create({ data: { visitId: id, authorId: clinicianId, noteType: 'SIGNED_CONSULTATION', content: body.notes } });
+      const signer = await tx.userProfile.findUnique({where:{userId:clinicianId},select:{consultationSignature:true}});
+      const notes = signer?.consultationSignature ? body.notes + '\n\n' + signer.consultationSignature : body.notes;
+      await tx.visitNote.create({ data: { visitId: id, authorId: clinicianId, noteType: 'SIGNED_CONSULTATION', content: notes } });
       const existing = await tx.messageThread.findFirst({ where: { patientId: body.patientId, subject: 'DOCTOR' } });
       const thread = existing || await tx.messageThread.create({ data: { patientId: body.patientId, subject: 'DOCTOR' } });
       await tx.message.create({ data: { threadId: thread.id, senderId: clinicianId, senderRole: 'DOCTOR', content: body.summary } });

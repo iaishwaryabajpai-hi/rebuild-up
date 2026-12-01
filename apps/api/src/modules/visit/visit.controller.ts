@@ -27,18 +27,20 @@ export class VisitController {
   constructor(private readonly visitService: VisitService) {}
 
   @Get('templates')
-  async listTemplates(@Query('formType') formType?: string) {
-    return this.visitService.listTemplates(formType);
+  async listTemplates(@Req() req: any, @Query('formType') formType?: string) {
+    return this.visitService.listTemplates(formType, req.user.id);
   }
 
   @Get('templates/:id')
   async getTemplate(
     @Param('id') id: string,
+    @Req() req: any,
     @Query('version') version?: string,
   ) {
     return this.visitService.getTemplate(
       id,
       version ? parseInt(version, 10) : undefined,
+      req.user.id,
     );
   }
 

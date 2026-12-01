@@ -4,6 +4,8 @@ import { useClinicianAuth } from '../context/ClinicianAuthContext';
 export const ClinicianLogin: React.FC = () => {
   const { login, isLoading, error, clearError } = useClinicianAuth();
   const [email, setEmail] = useState('');
+  const [requiresCode, setRequiresCode] = useState(false);
+  const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
   const handleSubmit = async (e: React.FormEvent) => {
@@ -16,7 +18,8 @@ export const ClinicianLogin: React.FC = () => {
       return;
     }
 
-    await login(email, password);
+    const result = await login(email, password, requiresCode ? code.trim() : undefined);
+    if (result === 'authenticator') setRequiresCode(true);
   };
 
   const displayError = localError || error;
@@ -109,7 +112,7 @@ export const ClinicianLogin: React.FC = () => {
 
         {/* Standard Credentials Form */}
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <div>
+          {!requiresCode && <><div>
             <label
               htmlFor="email"
               style={{
@@ -179,6 +182,15 @@ export const ClinicianLogin: React.FC = () => {
             />
           </div>
 
+          </>}
+          {requiresCode && <>
+            <label>Authenticator or recovery code
+              <input type="text" value={code} required autoFocus autoComplete="one-time-code"
+                maxLength={20} pattern="[0-9]{6}|[0-9a-fA-F]{20}" disabled={isLoading}
+                onChange={event => setCode(event.target.value)} />
+            </label>
+            <button type="button" disabled={isLoading} onClick={() => { setRequiresCode(false); setCode(''); setPassword(''); clearError(); }}>Back to password</button>
+          </>}
           <button
             type="submit"
             disabled={isLoading}
@@ -197,7 +209,7 @@ export const ClinicianLogin: React.FC = () => {
               transition: 'background-color 0.15s ease',
             }}
           >
-            {isLoading ? 'Authenticating…' : 'Sign in to Practitioner'}
+            {isLoading ? 'Authenticating…' : requiresCode ? 'Verify and sign in' : 'Sign in to Practitioner'}
           </button>
         </form>
 

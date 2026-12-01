@@ -68,6 +68,45 @@ export class NursingTasksController {
     });
   }
 
+  @Post(':id/reassign')
+  @Roles('CLINICIAN')
+  async reassign(
+    @Req() actor: Actor,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() body: { assigneeId: string; previousAssigneeId: string; reason: string },
+  ) {
+    const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+    if (!body || !uuid.test(body.assigneeId) || !uuid.test(body.previousAssigneeId) ||
+      body.assigneeId === body.previousAssigneeId || typeof body.reason !== 'string' ||
+      !body.reason.trim() || body.reason.length > 1000) {
+      throw new BadRequestException('Choose a different nurse and enter a reason.');
+    }
+    const task = await this.db.nursingTask.findFirst({
+      where: { id, creatorId: actor.user.id, patientId: { in: await doctorPatientIds(this.db, actor.user.id) } },
+    });
+    if (!task) throw new NotFoundException('Assignment unavailable.');
+    return this.db.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${task.sourceId}))`;
+      if (!await tx.nurse.findFirst({ where: { ...eligible, userId: body.assigneeId } })) {
+        throw new NotFoundException('Verified nurse unavailable.');
+      }
+      if (task.sourceType === 'HOME_VISIT' && !await tx.visit.findFirst({
+        where: { id: task.sourceId, clinicianId: actor.user.id, status: { in: ['SCHEDULED', 'IN_PROGRESS'] },
+          notes: { none: { noteType: 'HOME_VISIT_SIGNOFF' } } },
+      })) throw new ConflictException('This home visit already has a sign-off or is closed.');
+      const changed = await tx.nursingTask.updateMany({
+        where: { id, assigneeId: body.previousAssigneeId, status: { in: ['ASSIGNED', 'ACCEPTED'] } },
+        data: { assigneeId: body.assigneeId, status: 'ASSIGNED', outcome: null },
+      });
+      if (!changed.count) throw new ConflictException('Assignment changed. Refresh and try again.');
+      await tx.auditEvent.create({ data: {
+        actorId: actor.user.id, actorRole: 'CLINICIAN', resourceType: 'NURSING_TASK', resourceId: id,
+        action: 'NURSE_REASSIGNED', source: 'CLINICIAN', requestId: id, reason: body.reason.trim(),
+      } });
+      return { id, status: 'ASSIGNED' };
+    });
+  }
+
   @Post(':id/status')
   @Roles('CLINICIAN','NURSE')
   async transition(@Req() actor:Actor,@Param('id',ParseUUIDPipe) id:string,@Body() body:{status:string;outcome?:string}) {
